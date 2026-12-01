@@ -23,6 +23,7 @@ import (
 	"encoding/binary"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -80,15 +81,8 @@ func Open() *Screen {
 	path := os.Getenv("CP0_FB")
 	stride := W * 2
 	if path == "" {
-		path = "/dev/fb0"
-		if _, err := os.Stat("/dev/fb_lcd"); err == nil {
-			path = "/dev/fb_lcd"
-		}
-		if b, err := os.ReadFile("/sys/class/graphics/fb0/stride"); err == nil {
-			if s, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
-				stride = s
-			}
-		}
+		path = lcdPath("/dev", "/sys/class/graphics")
+		stride = fbStride(path, "/sys/class/graphics")
 	}
 	real := path != os.Getenv("CP0_FB")
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
@@ -102,6 +96,39 @@ func Open() *Screen {
 		go s.guardCorner()
 	}
 	return s
+}
+
+// lcdPath is the LCD's framebuffer. It isn't always fb0: with an HDMI screen plugged in when the
+// Cardputer starts, fb0 can be that. M5's /dev/fb_lcd always points to the LCD; without it, the
+// one that is the LCD's size.
+func lcdPath(dev, class string) string {
+	if p := filepath.Join(dev, "fb_lcd"); exists(p) {
+		return p
+	}
+	for i := 0; i < 8; i++ {
+		fb := "fb" + strconv.Itoa(i)
+		if b, err := os.ReadFile(filepath.Join(class, fb, "virtual_size")); err == nil &&
+			strings.TrimSpace(string(b)) == strconv.Itoa(W)+","+strconv.Itoa(H) {
+			return filepath.Join(dev, fb)
+		}
+	}
+	return filepath.Join(dev, "fb0")
+}
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// fbStride is the bytes in one line of the framebuffer at path: of that one, not of fb0. (An
+// HDMI screen's lines are 12 times as long, which scrambled the LCD.)
+func fbStride(path, class string) int {
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		path = p
+	}
+	if b, err := os.ReadFile(filepath.Join(class, filepath.Base(path), "stride")); err == nil {
+		if s, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && s >= W*2 {
+			return s
+		}
+	}
+	return W * 2
 }
 
 // Capture reads back what is on the panel now (whoever drew it) as RGB565 pixels.
@@ -387,6 +414,8 @@ type held struct{ since, next time.Time }
 
 // Keys reads the keyboard. TextMode false: plain F/X/Z/C are arrows; true: they type letters.
 type Keys struct {
+	// raw, when set, sees every key before Duo; true takes it (desktop mode's keyboard and mouse).
+	raw      atomic.Pointer[func(code, val int) bool]
 	ch       chan [2]int
 	TextMode bool
 	Releases bool // also report key releases (Key.Released)
@@ -404,11 +433,33 @@ func KeyboardPath() string {
 
 // Inject feeds a key event (val 1 down, 0 up) to these Keys as if the keyboard had sent it.
 func (k *Keys) Inject(code, val int) {
+	if k.takenRaw(code, val) {
+		return
+	}
 	select {
 	case k.ch <- [2]int{code, val}:
 	default: // the queue is full: drop it rather than block
 	}
 }
+
+// SetRaw has f see every key first (nil: nobody). Keys f returns true for don't reach Duo. f runs
+// on the keyboard's goroutine.
+func (k *Keys) SetRaw(f func(code, val int) bool) {
+	if f == nil {
+		k.raw.Store(nil)
+		return
+	}
+	k.raw.Store(&f)
+}
+
+func (k *Keys) takenRaw(code, val int) bool {
+	f := k.raw.Load()
+	return f != nil && code != 0 && (*f)(code, val)
+}
+
+// SymFor is the character a key of the Sym layer types. Its key codes are the Cardputer's own:
+// on other keyboards they mean something else.
+func SymFor(code int) (rune, bool) { r, ok := sym[code]; return r, ok }
 
 // KeyFor is the key (and whether Shift is held) that types r on the Cardputer keyboard.
 func KeyFor(r rune) (code int, shift, ok bool) {
@@ -469,7 +520,10 @@ func NewKeys() *Keys {
 			}
 			for i := 0; i+24 <= n; i += 24 {
 				if binary.LittleEndian.Uint16(buf[i+16:]) == 1 {
-					k.ch <- [2]int{int(binary.LittleEndian.Uint16(buf[i+18:])), int(int32(binary.LittleEndian.Uint32(buf[i+20:])))}
+					code, val := int(binary.LittleEndian.Uint16(buf[i+18:])), int(int32(binary.LittleEndian.Uint32(buf[i+20:])))
+					if !k.takenRaw(code, val) {
+						k.ch <- [2]int{code, val}
+					}
 				}
 			}
 		}

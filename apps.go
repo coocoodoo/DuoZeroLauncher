@@ -77,6 +77,10 @@ func builtins() []*Entry {
 		{Key: "builtin:settings", Name: "Settings", Builtin: "settings", Comment: "Screen, sound, network, you",
 			IconPath: filepath.Join(launchRoot(), "share/images/setting_100.png")},
 	}
+	if deskHost.available() {
+		list = append(list, &Entry{Key: "builtin:desktop", Name: "Desktop", Builtin: "desktop",
+			Comment: "A full desktop on an HDMI screen", IconPath: "embed:apps/desktop.png"})
+	}
 	if _, err := os.Stat(store); err != nil {
 		list = list[1:]
 	}

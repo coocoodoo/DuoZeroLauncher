@@ -429,6 +429,8 @@ var barIcons = map[*string]string{
 	&artPlaces[0]: "places",
 	// Themes
 	&artThemes[0]: "themes",
+	// Desktop mode
+	&artDown[0]: "down", &artMouse[0]: "mouse", &artKeyboard[0]: "keyboard",
 }
 
 func barIcon(art []string) *Tex {

@@ -195,3 +195,18 @@ These follow from the list above (all done in Duo 0.8.1):
 6. **Keep a log:** a log the user can share (`~/.cache/dslauncher/doctor.log`), without secrets.
 7. **Stay safe:** never restart APPLaunch, never edit `/boot/firmware/cmdline.txt`, and never
    read the secret files above.
+
+## Desktop mode (since 0.27.0, only if set up)
+
+- **What:** `/etc/systemd/system/duo-desktop.service`, `/usr/local/lib/duo-desktop` (755) and
+  `/etc/polkit-1/rules.d/49-duo-desktop.rules`. The service is never enabled at boot. The rule
+  lets the user start and stop that service, and nothing else.
+- **Why:** a desktop needs a real login on a screen (seat0), which Duo doesn't have.
+- **Check:** the first two are the same as Duo's copies, with the user's name in. The service
+  holds the rule's checksum, because the rule's folder can't be read.
+- **Fix:** write the three files (the service last), `systemctl daemon-reload`,
+  `systemctl try-restart polkit`.
+- **Undo:** stop the service, delete the three files, then the same two commands.
+- **Doctor:** yes (`desktop`), listed only once it has been set up. **Root:** yes.
+- **Careful:** don't start `lightdm` on the Cardputer. Its login is still the first-time setup
+  wizard (`/etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf`), which changes accounts.

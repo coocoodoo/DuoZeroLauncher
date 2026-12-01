@@ -1,0 +1,27 @@
+# Duo Launcher: the Raspberry Pi desktop on the HDMI port, next to Duo on the small screen. It
+# only runs when Duo starts it; it is never enabled at boot. Permission rule: @RULE@
+# Installed by Duo's Doctor (Settings > Desktop). Undo: Settings > Doctor > Desktop mode.
+[Unit]
+Description=Desktop on the HDMI port for Duo Launcher
+
+[Service]
+User=pi
+# a real login on screen 7, so the desktop may use the HDMI port and USB mice and keyboards.
+# The small screen and the built-in keyboard belong to other seats and stay with Duo.
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+WorkingDirectory=~
+BindReadOnlyPaths=-/run/duo-desktop/panel.ini:/etc/xdg/wf-panel-pi/wf-panel-pi.ini
+ExecCondition=+/usr/local/lib/duo-desktop check
+ExecStartPre=+/usr/local/lib/duo-desktop prepare
+ExecStart=/usr/local/lib/duo-desktop session
+ExecStopPost=+/usr/local/lib/duo-desktop restore
+# out of memory: the desktop goes first, not Duo
+OOMScoreAdjust=800
+TimeoutStopSec=15
+Restart=no

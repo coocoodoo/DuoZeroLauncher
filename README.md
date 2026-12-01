@@ -110,6 +110,20 @@ left arrow goes back, as the key in the title bar shows. Spellings of the same g
 and missing genres are worked out from the album or clear words in the song's details (Settings >
 Music > Guess missing genres). **G** on a song or a group sets its genre; your files aren't changed.
 
+## Desktop mode: on a TV or monitor
+
+Plug an HDMI display into the Cardputer and Duo asks whether to open the Raspberry Pi desktop on
+it, or open **Desktop** on the home screen. Duo stays on the small screen and shows memory, battery
+and USB. The first time, it asks for your password to set itself up (Settings > Doctor takes it
+out again).
+
+For a USB mouse, keyboard or dongle, slide the USB switch to the **right** and use the USB-A port.
+Without one, press **4** (mouse) or **5** (keyboard) on the desktop's screen in Duo: F X Z C move
+the pointer, 4 clicks, 5 right-clicks, 6 and 7 scroll, Tab types, and holding Esc goes back to the
+mouse. On that screen **7** closes the desktop and **8** only hides the screen. The Cardputer has
+little memory: use one or two light programs at a time. Save your work
+before you close the desktop. If the cable comes out, the desktop stays open.
+
 ## Duo Link: on a car stereo
 
 Settings > Launcher > **Duo Link** shows the Cardputer's screen on an Android car stereo (the

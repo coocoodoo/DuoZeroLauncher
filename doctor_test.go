@@ -141,13 +141,23 @@ func TestDoctorRootScript(t *testing.T) {
 	if err != nil {
 		t.Skip("no sh here to check the syntax")
 	}
-	if out, err := exec.Command(sh, "-n", "-c", s).CombinedOutput(); err != nil {
+	// From a file here: this PC's sh cuts an argument this long short. On the Cardputer it is one
+	// argument (checked there: 128 KB is the limit, this is about 12).
+	if len(s) > 100<<10 {
+		t.Errorf("the script is %d bytes: too long for one argument", len(s))
+	}
+	file := func(script string) string {
+		p := filepath.Join(t.TempDir(), "root.sh")
+		os.WriteFile(p, []byte(script), 0o644)
+		return filepath.ToSlash(p)
+	}
+	if out, err := exec.Command(sh, "-n", file(s)).CombinedOutput(); err != nil {
 		t.Errorf("root script doesn't parse: %v %s", err, out)
 	}
 	// a step that fails mid-way reports fail, and the next change still runs
 	probe := strings.Replace(s, "bootlogo)\n", "bootlogo)\nfalse\necho should-not-run\n", 1)
 	probe = strings.Replace(probe, "cursor)\n", "cursor)\necho cursor-ran; exit 0\n", 1)
-	out, _ := exec.Command(sh, "-c", probe, "doctor", "bootlogo", "cursor").CombinedOutput()
+	out, _ := exec.Command(sh, file(probe), "bootlogo", "cursor").CombinedOutput()
 	if o := string(out); !strings.Contains(o, "fail bootlogo") || strings.Contains(o, "should-not-run") || !strings.Contains(o, "ok cursor") {
 		t.Errorf("failure handling: %s", o)
 	}

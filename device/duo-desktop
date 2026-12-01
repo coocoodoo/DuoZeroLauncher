@@ -1,0 +1,72 @@
+#!/bin/sh
+# Duo Launcher's desktop mode: what duo-desktop.service runs. Installed by Duo's Doctor as
+# /usr/local/lib/duo-desktop (root's, so nothing else can change what runs as root).
+#
+#   check     (root) refuse while the normal desktop login is running
+#   prepare   (root) the virtual keyboard and mouse, the panel's settings, switch to screen 7
+#   session   (you)  the desktop, on the HDMI port only
+#   restore   (root) take back what prepare did
+#
+# It never uses lightdm: on the Cardputer its login can still be the first-time setup wizard,
+# which changes accounts.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+run=/run/duo-desktop
+panel=/etc/xdg/wf-panel-pi/wf-panel-pi.ini
+
+case "${1:-}" in
+check)
+	if systemctl is-active --quiet lightdm.service; then
+		echo "The normal desktop login (lightdm) is running"
+		exit 1
+	fi
+	;;
+prepare)
+	# Duo types and points on the desktop through /dev/uinput, only while the desktop runs
+	modprobe -q uinput || true
+	if [ -c /dev/uinput ]; then
+		chgrp input /dev/uinput && chmod 660 /dev/uinput
+	fi
+	# the panel without its update checker: that starts packagekitd, about 90 MB. Only this
+	# desktop sees the copy (BindReadOnlyPaths in the service).
+	mkdir -p "$run"
+	if [ -r "$panel" ]; then
+		sed -E '/^widgets_/s/(=| )updater( spacing[0-9]+)?( |$)/\1/' "$panel" >"$run/panel.ini"
+		chmod 644 "$run/panel.ini"
+	fi
+	chvt 7
+	;;
+session)
+	card=
+	for c in /sys/class/drm/card*-HDMI-A-1; do
+		[ -e "$c/status" ] || continue
+		c=${c##*/}
+		card=/dev/dri/${c%%-*} # found by name: the numbers can change when it starts up
+	done
+	if [ -z "$card" ]; then
+		echo "No HDMI port found"
+		exit 1
+	fi
+	mode=$(head -c 16 "$HOME/.config/dslauncher/desktop-mode" 2>/dev/null)
+	case "$mode" in
+	1280x720 | 1920x1080) ;;
+	*) mode=1280x720 ;;
+	esac
+	export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=labwc:wlroots LIBSEAT_BACKEND=logind
+	# this port only, never the small screen; drawn by the processor, as Raspberry Pi's own
+	# start-up does on this chip
+	export WLR_DRM_DEVICES="$card" WLR_RENDERER=pixman WLR_DRM_FORCE_LIBLIFTOFF=1
+	exec labwc -m -s "wlr-randr --output HDMI-A-1 --mode $mode"
+	;;
+restore)
+	chvt 1
+	if [ -c /dev/uinput ]; then
+		chmod 600 /dev/uinput && chgrp root /dev/uinput
+	fi
+	rm -rf "$run"
+	;;
+*)
+	echo "usage: duo-desktop check|prepare|session|restore (run by duo-desktop.service)" >&2
+	exit 2
+	;;
+esac

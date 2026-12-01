@@ -67,6 +67,7 @@ func settingsPage2() []tile {
 		{"Doctor", artDoctor, func(a *App) View { return doctorPage(a, nil) }},
 		{"Updates", artRefresh, updatesPage},
 		{"Themes", artThemes, themesPage},
+		{"Desktop", artScreen, desktopPage},
 	}
 }
 

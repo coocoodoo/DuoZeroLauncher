@@ -37,7 +37,7 @@ import (
 	"time"
 )
 
-//go:embed device/cardputer-home device/home-screen.conf device/fb_load-duo.conf device/90-bluetooth-no-seat.conf device/duo-console.service device/hide-console-cursor.service device/49-cardputer-wifi.rules
+//go:embed device/cardputer-home device/home-screen.conf device/fb_load-duo.conf device/90-bluetooth-no-seat.conf device/duo-console.service device/hide-console-cursor.service device/49-cardputer-wifi.rules device/duo-desktop device/duo-desktop.service device/49-duo-desktop.rules
 var deviceFS embed.FS
 
 const (
@@ -456,7 +456,12 @@ func doctorChecks() []*docCheck {
 		}
 	}
 
-	// 8. the user's groups
+	// 8. desktop mode, once it has been set up (Settings > Desktop): it isn't needed otherwise
+	if dc := desktopCheck(); dc.State == docOK || dc.State == docUpdate || desktopTouched() {
+		add(dc)
+	}
+
+	// 9. the user's groups
 	gr := add(&docCheck{Key: "groups", Section: "System", Name: "User groups", Root: true, Later: "next login",
 		What: "Gives you access to the brightness, the backlight switch, the keyboard, sound and USB printers.",
 		Why:  "brightness, the true black screen, the keyboard, sound or printing can fail"})
@@ -566,6 +571,18 @@ func doctorRootScript() string {
 		return "bak " + path + "\ncat > " + path + ".duo-new <<'DUODOCTOREOF'\n" + body + "DUODOCTOREOF\nchmod 644 " + path +
 			".duo-new\nmv -f " + path + ".duo-new " + path + "\n"
 	}
+	// a file only Duo makes: no backup (Undo removes it, not back to an older one of Duo's). The
+	// user's name goes in before it takes its place.
+	putOwn := func(path, body, mode, sed string) string {
+		if !strings.HasSuffix(body, "\n") {
+			body += "\n"
+		}
+		s := "cat > " + path + ".duo-new <<'DUODOCTOREOF'\n" + body + "DUODOCTOREOF\n"
+		if sed != "" {
+			s += "sed -i \"" + sed + "\" " + path + ".duo-new\n"
+		}
+		return s + "chown root:root " + path + ".duo-new\nchmod " + mode + " " + path + ".duo-new\nmv -f " + path + ".duo-new " + path + "\n"
+	}
 	return `set -u
 umask 022
 # the first version a fix replaces is kept as <file>.duo-bak, for Undo
@@ -608,6 +625,18 @@ mkdir -p /etc/polkit-1/rules.d
 systemctl try-restart polkit ;;
 undo-wifi)
 restore ` + wifiRule + `
+systemctl try-restart polkit ;;
+desktop:*)
+user=${arg#desktop:}; okname "$user"
+mkdir -p /etc/polkit-1/rules.d /usr/local/lib
+` + putOwn(deskRule, deviceFile("49-duo-desktop.rules"), "644", "s/subject.user == 'pi'/subject.user == '$user'/") +
+		putOwn(deskScript, deviceFile("duo-desktop"), "755", "") +
+		putOwn(deskUnit, desktopUnitFile("pi"), "644", "s/^User=pi$/User=$user/") + `systemctl daemon-reload
+systemctl try-restart polkit ;;
+undo-desktop)
+systemctl stop duo-desktop.service 2>/dev/null || true
+rm -f ` + deskUnit + " " + deskScript + " " + deskRule + `
+systemctl daemon-reload
 systemctl try-restart polkit ;;
 hosts:*)
 name=${arg#hosts:}

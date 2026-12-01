@@ -3,6 +3,14 @@
 What's new in each version of Duo Launcher, newest first. Duo shows this on the Cardputer: before
 you install an update, once after it, and any time in Settings > Updates > What's new.
 
+## 0.27.0 - 2026-11-30
+
+- Desktop mode: plug in an HDMI display, and Duo asks whether to open the Raspberry Pi desktop on it. Duo stays on the Cardputer's screen. You can also open Desktop from the home screen. It needs your password once, to set it up.
+- Desktop mode works with a USB mouse, keyboard or dongle: slide the USB switch to the right. You can also use the Cardputer's keys as a mouse and keyboard.
+- Duo shows memory, battery and USB while the desktop is open, and warns you when memory is low. If the cable comes out, the desktop stays open.
+- Settings > Desktop has the picture size, setup and help.
+- Fixed: Duo's screen could be scrambled after a restart with an HDMI display plugged in.
+
 ## 0.26.0 - 2026-11-30
 
 - Duo Link: new Wi-Fi names no longer include your Cardputer's name, because people nearby can see them.

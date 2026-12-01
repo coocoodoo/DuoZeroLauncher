@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.26.0"
+const version = "0.27.0"
 
 // View is one screen (home, settings, a dialog...).
 type View interface {
@@ -103,6 +103,7 @@ type App struct {
 	car          carWatch     // looks for the car's Wi-Fi
 	linkWifiUp   bool         // Duo Link's own Wi-Fi (the hotspot) is up
 	appRunning   atomic.Bool  // another app has the screen (runApp)
+	desk         deskState    // desktop mode (desktop.go)
 	musicLib     *MusicLib    // Music's library, where it was left
 	music        *musicPlayer // Music (built in): plays on when its screen is closed
 	appsCheckAt  time.Time    // checkApps: when the launcher folders were last looked at
@@ -375,6 +376,7 @@ func (a *App) loop() {
 		a.checkSaver()
 		a.checkCar()
 		a.checkTrip()
+		a.checkDesktop()
 		a.checkAlarm()
 		// one more frame after the last animated one: it is the frame that takes a toast or the
 		// volume meter away (they used to stay up to a second longer, until the idle redraw)
@@ -556,6 +558,7 @@ func (a *App) screenOff() {
 		a.blanked = a.scr.Blank(true)
 	}
 	a.dimLevel = 2
+	a.deskFree() // a Tab has to reach Duo again, to wake it
 	a.loadingSound(false)
 	// save battery while off: the sound stream closes (the audio device can sleep), the status
 	// bar stops polling, the main loop wakes every 2 s instead of every 0.5 s
@@ -878,6 +881,12 @@ func (a *App) open(e *Entry) {
 		}
 		a.openMusic()
 		return
+	case "desktop":
+		if !a.launchBuiltin(e) {
+			a.snd.Play("open")
+		}
+		a.openDesktop()
+		return
 	case "photos":
 		if !a.launchBuiltin(e) {
 			a.snd.Play("open")
@@ -1091,6 +1100,7 @@ func (a *App) launchFromHome(h *Home, e *Entry) {
 }
 
 func (a *App) shutdown() {
+	a.deskFree()
 	a.music.Stop() // (also its ffmpeg and pacat)
 	if a.link != nil {
 		a.link.shutdown()

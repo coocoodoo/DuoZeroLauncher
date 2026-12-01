@@ -309,6 +309,43 @@ then reboot, or ask the user to restart it.
   `zc-app install`. "Receive from an address" for networks that block broadcasts.
   `dlplay_test.go` shares an app over loopback.
 
+## Local changes (0.27.0)
+
+- Desktop mode (`desktop.go`, the user: "Plug HDMI and USB dongle?"): the Raspberry Pi desktop
+  (labwc) on HDMI while Duo keeps the LCD. Proven by hand on the device first: HDMI hotplug in
+  sysfs, USB Host mode (switch on the right) with no restart, 720p60, about 135 MB left.
+- `device/duo-desktop.service` runs `device/duo-desktop session` as the user with a PAM login on
+  tty7; `check`/`prepare`/`restore` run as root. `device/49-duo-desktop.rules` lets the user
+  start and stop only that unit. Put in by Doctor's `desktop` change (`desktopCheck`; only
+  listed once set up), from Settings > Desktop or the first start. Its files have no .duo-bak
+  (`putOwn`): Undo removes them. The rule's folder can't be read, so the unit names the rule's
+  checksum (`desktopUnitFile`) and goes in last.
+- **Never start lightdm:** on the Cardputer it logs in as `rpi-first-boot-wizard`, the first-time
+  setup wizard, which changes accounts. `check` refuses to run next to it.
+- Nothing by number: the HDMI port is found by its connector's name (`card*-HDMI-A-1`).
+- M5's udev rules put the LCD and the built-in keyboard in other seats than seat0, so the desktop
+  can't see them. `desktop_input.go` is its keyboard and mouse through uinput (the service opens
+  /dev/uinput to the `input` group only while it runs). `cp0.Keys.SetRaw` takes keys before Duo.
+  Sym-layer codes are the Cardputer's own and are turned into US keys (`deskUS`). Releases of
+  keys pressed before the switch go to Duo (`taken`), or it would repeat them for ever.
+- The panel's update checker starts packagekitd (92 MB). `prepare` copies the panel's settings
+  without it and `BindReadOnlyPaths` shows that copy to this desktop only. Checked on a headless
+  labwc on the device: it didn't start.
+- `deskClean` stops what the desktop leaves running (gvfs, xdg portals; only units that weren't
+  running before) and unsets WAYLAND_DISPLAY in the user manager, or later programs would look
+  for it. 221 MB were available again.
+- On `DeskView` 8 is HIDE and 7 is CLOSE. It was the other way round, and the user, told to
+  press 8 to leave the mouse mode, asked "so you want me to close desktop?". 8 goes back
+  everywhere in Duo: never put something that loses work on it (`TestDesktop8NeverCloses`).
+- A screen that's plugged back in comes back at its own size: on the TV the desktop went from
+  720p to 1080p. `deskLook` sets the chosen size again (`deskSetMode`, wlr-randr as the user).
+- The desktop is never closed by itself. Unplugged for 30 s, Duo offers to. `showDesk` never
+  opens over the lock screen (it would go round the PIN).
+- **cp0 bug fixed:** `Open` used /dev/fb_lcd but read the stride of fb0. With an HDMI screen
+  plugged in at start-up fb0 can be that screen (3840), which scrambles the LCD. `lcdPath` and
+  `fbStride` use the LCD's own. Other apps made with older cp0 kits can still have this bug.
+- Tests: `desktop_test.go`, `cp0/fb_test.go`.
+
 ## Local changes (0.26.0)
 
 - Duo Link's Wi-Fi name was `DuoLink-<hostname>`, so a Cardputer named after its owner showed
