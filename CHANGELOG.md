@@ -3,6 +3,14 @@
 What's new in each version of Duo Launcher, newest first. Duo shows this on the Cardputer: before
 you install an update, once after it, and any time in Settings > Updates > What's new.
 
+## 0.25.0 - 2026-11-30
+
+- Music: genres are sorted much better. Different spellings are combined, and YouTube categories like "People & Blogs" no longer count as genres.
+- Music: missing genres are worked out from the album, or from clear words in the song's details. You can turn this off in Settings > Music.
+- Music: press G on a song, or on a group of songs, to choose the genre yourself. Your music files aren't changed.
+- Music: open a genre to see its artists, albums and songs.
+- Music: pages in the Library and Folders have a back key in the title bar. Press the left arrow to go back. Library rows with an arrow at the end open with the right arrow.
+
 ## 0.24.0 - 2026-11-30
 
 - See what's new before you install an update, and once after it.

@@ -327,6 +327,14 @@ func (v *MusicNow) Key(a *App, k cp0.Key) {
 			if st := p.state(); st.cur < len(st.tracks) && !k.Repeat {
 				toggleFavourite(a, st.tracks[st.cur])
 			}
+		case 'g', 'G':
+			if st := p.state(); st.cur < len(st.tracks) && !k.Repeat {
+				if s := p.lib.song(st.tracks[st.cur]); s != nil {
+					pickGenre(a, []*musicSong{s}, "This song")
+				} else {
+					a.notify("This song isn't in the library's folder", true)
+				}
+			}
 		}
 	case "DOWN":
 		p.SetVol(p.state().vol - 5)
@@ -472,9 +480,9 @@ func moveSel(sel, n, d int, repeat bool) int {
 }
 
 // drawMusicList draws rows (label, folder?) with the selection and the playing song marked.
-func drawMusicList(a *App, title string, labels []string, dirs []bool, sel, playing int, top *int, empty string) {
+func drawMusicList(a *App, title func(), labels []string, dirs []bool, sel, playing int, top *int, empty string) {
 	g := a.g
-	pageTitle(a, title, artMusic)
+	title()
 	x, y, w := 4, 19, W-8
 	g.dsDetails(x, y, w, musRows*12+5)
 	n := len(labels)
@@ -569,7 +577,8 @@ func (v *MusicQueue) Draw(a *App) {
 		labels[i] = musicASCII(t)
 	}
 	v.sel = min(v.sel, max(0, len(labels)-1))
-	drawMusicList(a, fmt.Sprintf("Queue %d/%d", min(v.sel+1, len(labels)), len(labels)), labels, nil, v.sel, st.cur, &v.top, "No songs")
+	title := fmt.Sprintf("Queue %d/%d", min(v.sel+1, len(labels)), len(labels))
+	drawMusicList(a, func() { pageTitle(a, title, artMusic) }, labels, nil, v.sel, st.cur, &v.top, "No songs")
 }
 
 // MusicFiles finds songs: folders and the songs in them.
@@ -578,6 +587,8 @@ type MusicFiles struct {
 	names    []string // real names
 	dirs     []bool
 	sel, top int
+	shown    time.Time // when this folder was opened
+	backEnd  int       // where the back key ends (0: no back key)
 }
 
 func newMusicFiles(a *App, dir string) *MusicFiles {
@@ -587,7 +598,7 @@ func newMusicFiles(a *App, dir string) *MusicFiles {
 }
 
 func (v *MusicFiles) load() {
-	v.names, v.dirs = nil, nil
+	v.names, v.dirs, v.shown = nil, nil, time.Now()
 	if parent := filepath.Dir(v.dir); parent != v.dir {
 		v.names, v.dirs = append(v.names, ".."), append(v.dirs, true)
 	}
@@ -612,7 +623,9 @@ func (v *MusicFiles) load() {
 	v.sel, v.top = 0, 0
 }
 
-func (v *MusicFiles) Animating(a *App) bool { return false }
+func (v *MusicFiles) Animating(a *App) bool {
+	return v.backEnd > 0 && time.Since(v.shown).Seconds() < backNudge
+}
 
 func (v *MusicFiles) Key(a *App, k cp0.Key) {
 	if musicKeys(a, k, "files") {
@@ -697,5 +710,12 @@ func (v *MusicFiles) Draw(a *App) {
 	if r := []rune(path); len(r) > 26 {
 		path = ".." + string(r[len(r)-24:])
 	}
-	drawMusicList(a, path, labels, v.dirs, v.sel, -1, &v.top, "Nothing here (A plays every song below this folder)")
+	title := func() {
+		if v.backEnd = 0; filepath.Dir(v.dir) == v.dir {
+			pageTitle(a, path, artMusic)
+			return
+		}
+		v.backEnd = backTitle(a, "Up", path, time.Since(v.shown).Seconds())
+	}
+	drawMusicList(a, title, labels, v.dirs, v.sel, -1, &v.top, "Nothing here (A plays every song below this folder)")
 }

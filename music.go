@@ -98,6 +98,8 @@ func newMusicPlayer(silent bool, notify func(string, bool)) *musicPlayer {
 				p.dir = strings.TrimSpace(v)
 			case "lib":
 				p.libDir = strings.TrimSpace(v)
+			case "guess":
+				p.lib.guess = n == 1
 			case "shuffle":
 				p.shuffle = n == 1
 			case "repeat":
@@ -118,7 +120,8 @@ func (p *musicPlayer) saveLocked() {
 	if p.shuffle {
 		sh = 1
 	}
-	writeFileAtomic(musicConfPath(), fmt.Sprintf("vol=%d\nvis=%d\ndir=%s\nlib=%s\nshuffle=%d\nrepeat=%d\n", p.vol, p.vmode, p.dir, p.libDir, sh, p.repeat), 0o644)
+	writeFileAtomic(musicConfPath(), fmt.Sprintf("vol=%d\nvis=%d\ndir=%s\nlib=%s\nshuffle=%d\nrepeat=%d\nguess=%d\n",
+		p.vol, p.vmode, p.dir, p.libDir, sh, p.repeat, btoi(p.lib.guessing())), 0o644)
 }
 
 // musicDir is where Music starts looking: the folder last played, else ~/Music, else home.
@@ -155,6 +158,14 @@ func (p *musicPlayer) SetLibraryDir(dir string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.libDir = dir
+	p.saveLocked()
+}
+
+// SetGuess turns guessing missing genres on or off.
+func (p *musicPlayer) SetGuess(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.lib.setGuess(on)
 	p.saveLocked()
 }
 

@@ -35,6 +35,12 @@ type musicSong struct {
 	Disc        int     `json:"d,omitempty"`
 	Dur         float64 `json:"l,omitempty"`
 	Tagged      bool    `json:"ok,omitempty"` // its tags were read (even if it has none)
+
+	// worked out, not kept (music_genre.go)
+	genres    []string
+	genreFrom int
+	hints     []string // genres its name suggests, once hinted
+	hinted    bool
 }
 
 // name is the song's title, or its file name.
@@ -66,9 +72,10 @@ func variousArtists(s string) bool {
 }
 
 type musicStat struct {
-	Plays int   `json:"plays,omitempty"`
-	Last  int64 `json:"last,omitempty"`
-	Fav   bool  `json:"fav,omitempty"`
+	Plays int    `json:"plays,omitempty"`
+	Last  int64  `json:"last,omitempty"`
+	Fav   bool   `json:"fav,omitempty"`
+	Genre string `json:"genre,omitempty"` // chosen by the user
 }
 
 type musicLibrary struct {
@@ -76,6 +83,7 @@ type musicLibrary struct {
 	songs   []*musicSong // never changed once here: a song read again is replaced
 	byPath  map[string]*musicSong
 	stats   map[string]musicStat
+	guess   bool // work out missing genres
 	root    string
 	loaded  bool
 	scanned bool
@@ -96,7 +104,7 @@ type musicLibFile struct {
 }
 
 func newMusicLibrary() *musicLibrary {
-	l := &musicLibrary{byPath: map[string]*musicSong{}, stats: map[string]musicStat{}}
+	l := &musicLibrary{byPath: map[string]*musicSong{}, stats: map[string]musicStat{}, guess: true}
 	if b, err := os.ReadFile(musicStatsPath()); err == nil {
 		json.Unmarshal(b, &l.stats)
 		if l.stats == nil {
@@ -115,13 +123,13 @@ func (l *musicLibrary) loadLocked() {
 	var f musicLibFile
 	if b, err := os.ReadFile(musicLibPath()); err == nil && json.Unmarshal(b, &f) == nil {
 		l.root = f.Root
+		var songs []*musicSong
 		for _, s := range f.Songs {
 			if s != nil && s.Path != "" {
-				l.songs = append(l.songs, s)
-				l.byPath[s.Path] = s
+				songs = append(songs, s)
 			}
 		}
-		l.rev++
+		l.resolveLocked(songs)
 	}
 }
 
@@ -195,12 +203,8 @@ func (l *musicLibrary) scanOnce(root string) {
 	}
 	put := func(keep bool) {
 		l.mu.Lock()
-		l.songs = append([]*musicSong(nil), songs...)
-		l.byPath = make(map[string]*musicSong, len(songs))
-		for _, s := range l.songs {
-			l.byPath[s.Path] = s
-		}
-		l.rev++
+		l.resolveLocked(songs)
+		copy(songs, l.songs) // (they know what their names suggest: no need to look again)
 		f := musicLibFile{Root: root, Songs: l.songs}
 		l.mu.Unlock()
 		if keep {
@@ -222,6 +226,7 @@ func (l *musicLibrary) scanOnce(root string) {
 			return
 		}
 		s := *songs[i]
+		s.hints, s.hinted = nil, false
 		readMusicTags(&s)
 		songs[i] = &s
 		l.mu.Lock()
@@ -372,14 +377,22 @@ func (l *musicLibrary) setStat(path string, f func(*musicStat)) musicStat {
 	defer l.mu.Unlock()
 	st := l.stats[path]
 	f(&st)
+	l.putStatLocked(path, st)
+	l.saveStatsLocked()
+	return st
+}
+
+func (l *musicLibrary) putStatLocked(path string, st musicStat) {
 	if st == (musicStat{}) {
 		delete(l.stats, path)
 	} else {
 		l.stats[path] = st
 	}
+}
+
+func (l *musicLibrary) saveStatsLocked() {
 	b, _ := json.Marshal(l.stats)
 	writeFileAtomic(musicStatsPath(), string(b)+"\n", 0o644)
-	return st
 }
 
 func (l *musicLibrary) countPlay(path string) {
@@ -487,20 +500,23 @@ func groupSongs(songs []*musicSong, kind int) []*musicGroup {
 		switch kind {
 		case libArtists:
 			text(s.by(), "Unknown artist", s)
-		case libGenres, libComposers:
-			v, unknown := s.Genre, "Unknown genre"
-			if kind == libComposers {
-				v, unknown = s.Composer, "Unknown composer"
+		case libGenres: // worked out by resolveGenres; a song can be listed under more than one
+			for _, g := range s.genres {
+				text(g, "", s)
 			}
+			if len(s.genres) == 0 {
+				text("", "Unknown genre", s)
+			}
+		case libComposers:
 			seen := map[string]bool{}
-			for _, one := range strings.Split(v, ";") { // "Rock; Blues" is listed under both
+			for _, one := range strings.Split(s.Composer, ";") {
 				if one = strings.TrimSpace(one); one != "" && !seen[strings.ToLower(one)] {
 					seen[strings.ToLower(one)] = true
 					text(one, "", s)
 				}
 			}
 			if len(seen) == 0 {
-				text("", unknown, s)
+				text("", "Unknown composer", s)
 			}
 		case libAlbums:
 			if s.Album == "" {

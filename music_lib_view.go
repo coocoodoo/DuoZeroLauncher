@@ -1,9 +1,11 @@
 package main
 
 // Music's Library screen: Artists, Albums, Songs, Genres, Years, Decades, Composers, Favourites,
-// Recently played, Most played, Recently added, search, and the folders. Each level is a page;
-// Esc, Backspace or LEFT goes back one. Enter opens a group or plays a song (with the rest of
-// its list as the queue), A plays all of what is chosen, L marks a favourite, / searches.
+// Recently played, Most played, Recently added, search, and the folders. Each level is a page.
+// RIGHT goes into rows with an arrow at their end, and LEFT (or Esc, Backspace) goes back: the
+// title bar of every page but the first has a key with a left arrow and where it goes
+// (backTitle). Enter opens a group or plays a song (with the rest of its list as the queue), A
+// plays all of what is chosen, L marks a favourite, G sets the genre, / searches.
 
 import (
 	"dslauncher/cp0"
@@ -21,7 +23,9 @@ type libRow struct {
 	art        []string
 	open       func(a *App)
 	song       *musicSong   // a song (open is nil)
-	songs      []*musicSong // what A plays
+	songs      []*musicSong // what A plays and G sets the genre of
+	more       bool         // opens a page: an arrow at its end, and RIGHT opens it
+	keycap     string       // the key that does the same, at its end
 }
 
 type libPage struct {
@@ -32,9 +36,13 @@ type libPage struct {
 	sel, top int
 	rev      int
 	stale    bool
+	shown    time.Time // when it was opened (the back arrow moves for a moment)
 }
 
-type MusicLib struct{ pages []*libPage }
+type MusicLib struct {
+	pages   []*libPage
+	backEnd int // where the back key ends (0: no back key)
+}
 
 func (v *MusicLib) page() *libPage { return v.pages[len(v.pages)-1] }
 
@@ -52,7 +60,7 @@ func openLibrary(a *App) {
 
 func (v *MusicLib) push(a *App, p *libPage) {
 	v.pages = append(v.pages, p)
-	p.rev = -1
+	p.rev, p.shown = -1, time.Now()
 	v.refresh(a)
 }
 
@@ -117,7 +125,7 @@ func libRoot(v *MusicLib) *libPage {
 		for _, k := range libKinds {
 			k := k
 			if k.kind < 0 {
-				rows = append(rows, libRow{label: k.name, sub: itoa(len(songs)), art: artMusic, songs: songs, open: func(a *App) {
+				rows = append(rows, libRow{label: k.name, sub: itoa(len(songs)), art: artMusic, songs: songs, more: true, open: func(a *App) {
 					v.push(a, songsPage(k.name, "No songs in the music folder", func(a *App, s []*musicSong) []*musicSong {
 						s = append([]*musicSong(nil), s...)
 						sortByName(s)
@@ -126,23 +134,23 @@ func libRoot(v *MusicLib) *libPage {
 				}})
 				continue
 			}
-			rows = append(rows, libRow{label: k.name, sub: itoa(knownGroups(groupSongs(songs, k.kind))), art: artQueue,
+			rows = append(rows, libRow{label: k.name, sub: itoa(knownGroups(groupSongs(songs, k.kind))), art: artQueue, more: true,
 				open: func(a *App) { v.push(a, groupsPage(v, k.name, k.kind, nil)) }})
 		}
 		stats := a.musicPlayer().lib.allStats()
 		for _, s := range libSmart {
 			s := s
 			list := smartSongs(songs, stats, s.kind)
-			rows = append(rows, libRow{label: s.name, sub: itoa(len(list)), art: artStar, songs: list, open: func(a *App) {
+			rows = append(rows, libRow{label: s.name, sub: itoa(len(list)), art: artStar, songs: list, more: true, open: func(a *App) {
 				v.push(a, songsPage(s.name, s.empty, func(a *App, all []*musicSong) []*musicSong {
 					return smartSongs(all, a.musicPlayer().lib.allStats(), s.kind)
 				}))
 			}})
 		}
 		return append(rows,
-			libRow{label: "Search", sub: "/", art: artZoom, open: v.search},
-			libRow{label: "Folders", art: artFolder, open: func(a *App) { a.replace(newMusicFiles(a, a.musicPlayer().musicDir())) }},
-			libRow{label: "Music folder", sub: musicASCII(tilde(a.musicPlayer().libraryDir())), art: artFolder,
+			libRow{label: "Search", keycap: "/", art: artZoom, open: v.search},
+			libRow{label: "Folders", art: artFolder, more: true, open: func(a *App) { a.replace(newMusicFiles(a, a.musicPlayer().musicDir())) }},
+			libRow{label: "Music folder", sub: musicASCII(tilde(a.musicPlayer().libraryDir())), art: artFolder, more: true,
 				open: func(a *App) { pickMusicDir(a, a.musicPlayer().libraryDir(), nil) }})
 	}}
 }
@@ -190,7 +198,11 @@ func groupsPage(v *MusicLib, title string, kind int, from func([]*musicSong) []*
 				sub = g.Sub
 			}
 			pick := inGroup(kind, g.Name, g.Sub, from)
-			rows = append(rows, libRow{label: g.Name, sub: sub, art: artQueue, songs: g.Songs, open: func(a *App) {
+			rows = append(rows, libRow{label: g.Name, sub: sub, art: artQueue, songs: g.Songs, more: true, open: func(a *App) {
+				if kind == libGenres {
+					v.push(a, genrePage(v, g.Name, pick))
+					return
+				}
 				if kind == libArtists {
 					if albums := groupSongs(g.Songs, libAlbums); len(albums) > 1 {
 						v.push(a, artistPage(v, g.Name, pick))
@@ -209,7 +221,7 @@ func artistPage(v *MusicLib, name string, pick func([]*musicSong) []*musicSong) 
 	return &libPage{title: name, empty: "No songs", build: func(a *App, all []*musicSong) []libRow {
 		songs := pick(all)
 		rows := libPlayRows(songs)
-		rows = append(rows, libRow{label: "All songs", sub: songCount(len(songs)), art: artMusic, songs: songs, open: func(a *App) {
+		rows = append(rows, libRow{label: "All songs", sub: songCount(len(songs)), art: artMusic, songs: songs, more: true, open: func(a *App) {
 			v.push(a, songsPage(name, "No songs", func(a *App, s []*musicSong) []*musicSong { return pick(s) }))
 		}})
 		albums := groupSongs(songs, libAlbums)
@@ -235,7 +247,7 @@ func artistPage(v *MusicLib, name string, pick func([]*musicSong) []*musicSong) 
 				sub = itoa(y)
 			}
 			in := inGroup(libAlbums, g.Name, g.Sub, pick)
-			rows = append(rows, libRow{label: g.Name, sub: sub, art: artQueue, songs: g.Songs, open: func(a *App) {
+			rows = append(rows, libRow{label: g.Name, sub: sub, art: artQueue, songs: g.Songs, more: true, open: func(a *App) {
 				v.push(a, songsPage(g.Name, "No songs", func(a *App, s []*musicSong) []*musicSong { return in(s) }))
 			}})
 		}
@@ -259,33 +271,39 @@ func libPlayRows(songs []*musicSong) []libRow {
 func songsPage(title, empty string, pick func(a *App, songs []*musicSong) []*musicSong) *libPage {
 	return &libPage{title: title, empty: empty, build: func(a *App, all []*musicSong) []libRow {
 		songs := pick(a, all)
-		rows := libPlayRows(songs)
-		oneArtist, oneAlbum := true, true
-		for _, s := range songs {
-			oneArtist = oneArtist && strings.EqualFold(s.Artist, songs[0].Artist)
-			oneAlbum = oneAlbum && albumKey(s) == albumKey(songs[0]) && s.Album != ""
+		return append(libPlayRows(songs), songRows(songs)...)
+	}}
+}
+
+// songRows lists songs with what tells them apart: the artist, or the album or length when that
+// is the same for all of them.
+func songRows(songs []*musicSong) []libRow {
+	var rows []libRow
+	oneArtist, oneAlbum := true, true
+	for _, s := range songs {
+		oneArtist = oneArtist && strings.EqualFold(s.Artist, songs[0].Artist)
+		oneAlbum = oneAlbum && albumKey(s) == albumKey(songs[0]) && s.Album != ""
+	}
+	for _, s := range songs {
+		r := libRow{label: s.name(), sub: s.Artist, song: s, songs: songs}
+		if oneAlbum && s.Track > 0 {
+			r.label = fmt.Sprintf("%d. %s", s.Track, r.label)
 		}
-		for _, s := range songs {
-			r := libRow{label: s.name(), sub: s.Artist, song: s, songs: songs}
-			if oneAlbum && s.Track > 0 {
-				r.label = fmt.Sprintf("%d. %s", s.Track, r.label)
-			}
-			if r.sub == "" {
-				r.sub = s.AlbumArtist
-			}
-			if oneArtist {
-				r.sub = s.Album
-				if oneAlbum || r.sub == "" {
-					r.sub = ""
-					if s.Dur > 0 {
-						r.sub = songTime(s.Dur)
-					}
+		if r.sub == "" {
+			r.sub = s.AlbumArtist
+		}
+		if oneArtist {
+			r.sub = s.Album
+			if oneAlbum || r.sub == "" {
+				r.sub = ""
+				if s.Dur > 0 {
+					r.sub = songTime(s.Dur)
 				}
 			}
-			rows = append(rows, r)
 		}
-		return rows
-	}}
+		rows = append(rows, r)
+	}
+	return rows
 }
 
 func songPaths(songs []*musicSong) []string {
@@ -315,15 +333,18 @@ func (v *MusicLib) search(a *App) {
 	}))
 }
 
-func (v *MusicLib) Animating(a *App) bool { return false }
+func (v *MusicLib) Animating(a *App) bool {
+	return len(v.pages) > 1 && time.Since(v.page().shown).Seconds() < backNudge
+}
 
 func (v *MusicLib) Key(a *App, k cp0.Key) {
 	v.refresh(a)
-	if (k.Back() || k.Name == "BACKSPACE" || k.Name == "LEFT") && (k.Repeat || v.back(a)) {
+	if (k.Back() || isLeft(k)) && (k.Repeat || v.back(a)) {
 		return
 	}
-	if k.Name == "BACKSPACE" || k.Name == "LEFT" {
-		return // the first page: only Esc leaves Music
+	if isLeft(k) {
+		a.snd.Play("bump") // the first page: only Esc leaves Music
+		return
 	}
 	if musicKeys(a, k, "library") {
 		return
@@ -350,7 +371,7 @@ func (v *MusicLib) Key(a *App, k cp0.Key) {
 	case k.Name == "PGDN":
 		p.sel = min(n-1, p.sel+musRows)
 	case k.Repeat:
-	case r.open != nil && (k.Name == "ENTER" || k.Name == "RIGHT"):
+	case r.open != nil && (k.Name == "ENTER" || k.Name == "RIGHT" && r.more):
 		a.snd.Play("select")
 		r.open(a)
 	case r.song != nil && k.Name == "ENTER":
@@ -363,6 +384,8 @@ func (v *MusicLib) Key(a *App, k cp0.Key) {
 		}
 	case k.Ch == 'a' || k.Ch == 'A':
 		playSongs(a, r.songs, 0, false)
+	case k.Ch == 'g' || k.Ch == 'G':
+		v.genreKeyPressed(a, r)
 	case (k.Ch == 'l' || k.Ch == 'L') && r.song != nil:
 		toggleFavourite(a, r.song.Path)
 		p.stale = true
@@ -393,7 +416,12 @@ func (v *MusicLib) Draw(a *App) {
 	if busy && total > 0 {
 		title += fmt.Sprintf("  (reading tags %d/%d)", done, total)
 	}
-	pageTitle(a, title, artMusic)
+	v.backEnd = 0
+	if n := len(v.pages); n > 1 {
+		v.backEnd = backTitle(a, musicASCII(v.pages[n-2].title), title, time.Since(p.shown).Seconds())
+	} else {
+		pageTitle(a, title, artMusic)
+	}
 	x, y, w := 4, 19, W-8
 	g.dsDetails(x, y, w, musRows*12+5)
 	n := len(p.rows)
@@ -436,6 +464,16 @@ func (v *MusicLib) Draw(a *App) {
 			g.artIcon(x+13, ry+6, artStar, 10, ink)
 		}
 		right := x + w - 12
+		switch {
+		case r.more: // the same arrow as Settings' rows
+			g.glyph(right-1, ry+6, []string{"#..", "##.", "###", "##.", "#.."}, 1, sub)
+			right -= 8
+		case r.keycap != "":
+			kw := textW(r.keycap, 1, false) + 8
+			g.dsButton(right-kw+2, ry, kw, 12, cButton, false)
+			g.text(right-kw+6, ry+1, r.keycap, cText, 1, false)
+			right -= kw + 4
+		}
 		if r.sub != "" {
 			s := fit(musicASCII(r.sub), w*2/5, 1, false)
 			g.textR(right, ry+1, s, sub, 1, false)

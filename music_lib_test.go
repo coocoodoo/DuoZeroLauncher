@@ -58,7 +58,7 @@ func TestMusicGroups(t *testing.T) {
 		{libDecades, "2020s:4 | 1990s:4 | Unknown year:2"},
 		{libComposers, "J. Poe:1 | Unknown composer:9"},
 	} {
-		if got := groupNames(groupSongs(testSongs, x.kind)); got != x.want {
+		if got := groupNames(groupSongs(resolveGenres(testSongs, nil, true), x.kind)); got != x.want {
 			t.Errorf("kind %d:\n got %s\nwant %s", x.kind, got, x.want)
 		}
 	}
@@ -257,10 +257,8 @@ func TestMusicLibraryScreens(t *testing.T) {
 	defer p.Stop()
 	l := p.lib
 	l.mu.Lock()
-	l.loaded, l.songs, l.rev = true, testSongs, 1
-	for _, s := range testSongs {
-		l.byPath[s.Path] = s
-	}
+	l.loaded = true
+	l.resolveLocked(testSongs)
 	l.mu.Unlock()
 	a.push(&MusicNow{fx: newMusicFx()})
 	a.musicLib = &MusicLib{}
@@ -295,9 +293,8 @@ func TestMusicLibraryScreens(t *testing.T) {
 	}
 	// new songs arrive while it's open: the chosen row stays chosen
 	l.mu.Lock()
-	l.songs = append([]*musicSong{{Path: "/m/1/z.mp3", Title: "Zero", Artist: "The Blue Owls", AlbumArtist: "The Blue Owls",
-		Album: "Night Flight", Year: 1999, Track: 0}}, testSongs...)
-	l.rev++
+	l.resolveLocked(append([]*musicSong{{Path: "/m/1/z.mp3", Title: "Zero", Artist: "The Blue Owls", AlbumArtist: "The Blue Owls",
+		Album: "Night Flight", Year: 1999, Track: 0}}, testSongs...))
 	l.mu.Unlock()
 	a.draw()
 	if r := v.page().rows[v.page().sel]; r.song == nil || r.song.Title != "Second" {

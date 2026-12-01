@@ -309,6 +309,26 @@ then reboot, or ask the user to restart it.
   `zc-app install`. "Receive from an address" for networks that block broadcasts.
   `dlplay_test.go` shares an app over loopback.
 
+## Local changes (0.25.0)
+
+- Genres (`music_genre.go`). Downloaded songs often have no genre, or a YouTube category
+  ("Music", "People & Blogs", "Gaming"), and "Dub Step" was apart from "Dubstep". `resolveGenres`
+  fills `musicSong.genres` (worked out, not saved): the user's choice (`musicStat.Genre`, key G,
+  `pickGenre`), else the tag (`splitGenres`: `notGenres` left out, `genreKey`/`genreNames` make
+  spellings the same, the commonest spelling is shown), else, with Settings > Music > Guess
+  missing genres (`guess=` in the music config, on by default), what 60% of the album's tagged
+  songs have (two or more), else up to two genres named in the title, artists, album or file
+  name (`genreWordList`: only words that hardly ever mean anything else; `hasWord` wants whole
+  words, except in Japanese). Anything that changes the choices calls `resolveLocked`, which
+  lists new songs.
+- `genrePage`: play, Artists, Albums, Set/Change genre (G), songs.
+- The way back (the user: "make it obvious that I can go back with left arrow key, but make it
+  look like it belongs"): `backTitle` puts a DS key with the left arrow and the previous page's
+  name in the title bar (Library pages, Folders); the arrow nudges left twice when a page opens
+  (`backShift`). Rows that open a page (`libRow.more`) end with the Settings rows' arrow, and
+  only those open with RIGHT, so a swipe can't start a song. Tapping the key goes back too.
+- Tests: `music_genre_test.go`.
+
 ## Local changes (0.24.0)
 
 - What's new (`changelog.go`, `CHANGELOG.md`, the user: "display changelog on each update").

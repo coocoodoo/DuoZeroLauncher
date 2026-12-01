@@ -105,7 +105,10 @@ Music remembers its queue and place, so after a restart it carries on. **Library
 queue, or Tab) sorts your songs by their tags: Artists, Albums, Songs, Genres, Years, Decades and
 Composers, plus Favourites (L on a song), Recently played, Most played, Recently added, Search (/)
 and Folders. A plays everything in what's chosen. New tags are read in the background. Choose the
-folder under Library > Music folder.
+folder under Library > Music folder. The right arrow goes into rows with an arrow at their end; the
+left arrow goes back, as the key in the title bar shows. Spellings of the same genre are combined
+and missing genres are worked out from the album or clear words in the song's details (Settings >
+Music > Guess missing genres). **G** on a song or a group sets its genre; your files aren't changed.
 
 ## Duo Link: on a car stereo
 

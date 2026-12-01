@@ -90,7 +90,7 @@ func TestNewsShowsOnce(t *testing.T) {
 	a, _ := touchApp(t, 5)
 	a.cfg.SeenVersion = "0.22.0"
 	a.newsAtStart()
-	if !strings.HasPrefix(versionsOf(a.news), version+" 0.23.0") || strings.Contains(versionsOf(a.news), "0.22.0") {
+	if v := versionsOf(a.news); !strings.HasPrefix(v, version+" ") || !strings.HasSuffix(v, " 0.23.0") {
 		t.Fatalf("news: %s", versionsOf(a.news))
 	}
 	a.push(&Lock{})

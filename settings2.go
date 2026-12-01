@@ -207,6 +207,8 @@ func musicSettingsPage(a *App) View {
 			}},
 		}
 		l.Rows = append(l.Rows, musicPlayRows(a, l)...)
+		l.Rows = append(l.Rows, &Row{Label: "Guess missing genres", Kind: rowToggle, On: p.lib.guessing(),
+			Do: func(a *App, r *Row) { p.SetGuess(r.On) }})
 	}
 	l.Refresh(a, l)
 	return l

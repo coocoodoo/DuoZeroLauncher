@@ -546,6 +546,10 @@ func (v *MusicQueue) Tap(a *App, x, y int) bool {
 }
 
 func (v *MusicFiles) Tap(a *App, x, y int) bool {
+	if y < barH+2 && x < v.backEnd+4 {
+		v.Key(a, cp0.Key{Name: "LEFT"})
+		return true
+	}
 	i := musicRowAt(x, y, v.top, len(v.names))
 	if i < 0 {
 		return false
@@ -556,6 +560,10 @@ func (v *MusicFiles) Tap(a *App, x, y int) bool {
 }
 
 func (v *MusicLib) Tap(a *App, x, y int) bool {
+	if y < barH+2 && x < v.backEnd+4 {
+		v.Key(a, cp0.Key{Name: "LEFT"})
+		return true
+	}
 	p := v.page()
 	i := musicRowAt(x, y, p.top, len(p.rows))
 	if i < 0 {

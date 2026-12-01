@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.24.0"
+const version = "0.25.0"
 
 // View is one screen (home, settings, a dialog...).
 type View interface {
