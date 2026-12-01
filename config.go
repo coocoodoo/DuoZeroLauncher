@@ -45,6 +45,7 @@ type Config struct {
 	LinkCar     string // that Wi-Fi's name
 	DeskAsk     bool   // ask to start desktop mode when an HDMI screen is plugged in (desktop.go)
 	DeskMode    string // its picture size: one of deskModes
+	Anim        bool   // screens, boxes and lists move (fx.go)
 	SeenVersion string // the version whose changes were last shown (changelog.go)
 	isNew       bool   // there were no saved settings: a new install
 	path        string
@@ -58,7 +59,7 @@ func defaultConfig() *Config {
 	return &Config{
 		Name: strings.ToUpper(user), Color: 10, BirthMonth: 1, BirthDay: 1, Message: "HELLO FROM MY CARDPUTER",
 		Clock24: false, Sounds: true, SoundVol: 6, Jingle: true, DimAfter: 60, OffAfter: 120,
-		Hidden: map[string]bool{}, Used: map[string]int64{}, AlarmH: 7, AlarmM: 0, LinkAudio: true, Saver: true, LinkFind: true, DeskAsk: true, DeskMode: deskModes[0],
+		Hidden: map[string]bool{}, Used: map[string]int64{}, AlarmH: 7, AlarmM: 0, LinkAudio: true, Saver: true, LinkFind: true, Anim: true, DeskAsk: true, DeskMode: deskModes[0],
 	}
 }
 
@@ -158,6 +159,8 @@ func loadConfig() *Config {
 			c.LinkWifi = b
 		case "link_find":
 			c.LinkFind = b
+		case "anim":
+			c.Anim = b
 		case "desk_ask":
 			c.DeskAsk = b
 		case "desk_mode":
@@ -210,7 +213,7 @@ func (c *Config) Save() error {
 		"alarm_h=" + strconv.Itoa(c.AlarmH), "alarm_m=" + strconv.Itoa(c.AlarmM),
 		"pin=" + c.PIN, "lock_on_wake=" + bit(c.LockOnWake), "duo_link=" + bit(c.LinkOn), "link_audio=" + bit(c.LinkAudio),
 		"link_wifi=" + bit(c.LinkWifi), "link_find=" + bit(c.LinkFind),
-		"seen_version=" + c.SeenVersion, "desk_ask=" + bit(c.DeskAsk), "desk_mode=" + c.DeskMode,
+		"seen_version=" + c.SeenVersion, "desk_ask=" + bit(c.DeskAsk), "anim=" + bit(c.Anim), "desk_mode=" + c.DeskMode,
 		"link_car=" + strings.NewReplacer("\n", "", "\r", "").Replace(c.LinkCar), "saver=" + bit(c.Saver),
 	}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {

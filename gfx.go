@@ -79,6 +79,7 @@ var themes = []struct {
 // G draws into a cp0 screen.
 type G struct {
 	s    *cp0.Screen
+	box  fxRect // the last box drawn on this frame (dsAlert): fx.go pops it in
 	clip image.Rectangle
 }
 

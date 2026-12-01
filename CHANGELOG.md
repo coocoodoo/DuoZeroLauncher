@@ -3,6 +3,14 @@
 What's new in each version of Duo Launcher, newest first. Duo shows this on the Cardputer: before
 you install an update, once after it, and any time in Settings > Updates > What's new.
 
+## 0.28.0 - 2026-11-30
+
+- Duo feels livelier. Screens slide in with a little bounce, and slide the other way when you go back. Boxes pop in and shrink away.
+- At the end of a list or slider, the screen stretches like a rubber band and springs back.
+- The highlight, the home screen's apps, the key bar and messages have a little bounce too.
+- It's quick: most of these take less than 0.2 seconds, and Duo doesn't wait for them when you press a key. Turn them off in Settings > Screen > Animations.
+- Fixed: Duo crashed when one box came up over another, such as the low battery alert over a question.
+
 ## 0.27.0 - 2026-11-30
 
 - Desktop mode: plug in an HDMI display, and Duo asks whether to open the Raspberry Pi desktop on it. Duo stays on the Cardputer's screen. You can also open Desktop from the home screen. It needs your password once, to set it up.

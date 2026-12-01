@@ -141,6 +141,7 @@ func (v *AppInfo) Draw(a *App) {
 	rows = append(rows, [2]string{"Last opened", last})
 	dy := y + 52
 	g.dsDetails(x, dy, w, 8+len(rows)*13)
+	g.box = fxRect{x, y, w, dy + 8 + len(rows)*13 - y}
 	for i, r := range rows {
 		ry := dy + 5 + i*13
 		g.text(x+8, ry, r[0], cSub, 1, false)
@@ -272,9 +273,7 @@ func (v *Confirm) Bar(a *App) []BarItem {
 }
 
 func (v *Confirm) Draw(a *App) {
-	if len(a.stack) >= 2 {
-		a.stack[len(a.stack)-2].Draw(a)
-	}
+	a.drawBelow(v)
 	g := a.g
 	g.noClip()
 	g.shade(0, 0, W, 132, cBlack, 0.35)

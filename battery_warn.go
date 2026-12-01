@@ -69,9 +69,7 @@ func (v *BatteryAlert) Bar(a *App) []BarItem {
 func (v *BatteryAlert) Animating(a *App) bool { return true } // the battery blinks
 
 func (v *BatteryAlert) Draw(a *App) {
-	if len(a.stack) >= 2 {
-		a.stack[len(a.stack)-2].Draw(a)
-	}
+	a.drawBelow(v)
 	g := a.g
 	g.noClip()
 	g.shade(0, 0, W, 132, cBlack, 0.35)

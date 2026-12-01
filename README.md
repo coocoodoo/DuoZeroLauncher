@@ -93,6 +93,12 @@ plus WebP, BMP, TIFF and HEIC through ffmpeg; phone photos are turned upright. I
 previous/next, 5 zoom (2x, 4x; the arrows pan), 7 rotate, 8 info, Enter full screen, Space
 slideshow, Del to the trash.
 
+## Animations
+
+Screens slide, boxes pop, and the end of a list stretches like a rubber band. Most take less
+than 0.2 seconds, and Duo doesn't wait for them when you press a key. Turn them off in Settings >
+Screen > **Animations**.
+
 ## Music
 
 **Music** (on the home screen) plays the songs in `~/Music` (MP3, FLAC, OGG, WAV, M4A, Opus,

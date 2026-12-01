@@ -130,9 +130,7 @@ func (m *PopMenu) Bar(a *App) []BarItem {
 }
 
 func (m *PopMenu) Draw(a *App) {
-	if len(a.stack) >= 2 {
-		a.stack[len(a.stack)-2].Draw(a)
-	}
+	a.drawBelow(m)
 	g := a.g
 	g.noClip()
 	g.shade(0, 0, W, 132, cBlack, 0.4)
@@ -147,6 +145,9 @@ func (m *PopMenu) Draw(a *App) {
 	x, y := (W-w)/2, max(16, (132-h)/2)
 	g.dsAlert(x, y, w, h)
 	g.textC(W/2, y+5, m.title, cPictoEnter, 1, false)
+	if rows > 0 { // first, under the text: it springs from row to row
+		g.rect(x+4, y+17+(m.sel-m.top)*12+a.selOffset(m, m.sel, m.top, 12), w-8, 12, a.theme())
+	}
 	for i := 0; i < rows; i++ {
 		it := m.items[m.top+i]
 		ry := y + 18 + i*12
@@ -155,7 +156,6 @@ func (m *PopMenu) Draw(a *App) {
 			ink = hex(0x707070)
 		}
 		if m.top+i == m.sel {
-			g.rect(x+4, ry-1, w-8, 12, a.theme())
 			ink = inkOn(a.theme())
 			if it.off {
 				ink = mix(ink, a.theme(), 0.5)
@@ -246,6 +246,13 @@ func (v *FileBrowser) go_(a *App, dir string) {
 	sel := ""
 	if filepath.Dir(from) == dir {
 		sel = from // going up: land on the folder we came from
+	}
+	switch {
+	case dir == from:
+	case strings.HasPrefix(from, strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator)): // back up out of it
+		a.slide(-1, 0)
+	default:
+		a.slide(1, 0)
 	}
 	v.top = 0
 	v.reload(sel)
@@ -477,13 +484,15 @@ func (v *FileBrowser) Draw(a *App) {
 	}
 	x, w := 3, W-6
 	g.dsDetails(x, fbY-2, w, fbRows*fbRowH+4)
+	if n > 0 { // first, under the text: it springs from row to row
+		g.rect(x+2, fbY+(v.sel-v.top)*fbRowH+a.selOffset(v, v.sel, v.top, fbRowH), w-4, fbRowH, a.theme())
+	}
 	for i := 0; i < fbRows && v.top+i < n; i++ {
 		e := s[v.top+i]
 		y := fbY + i*fbRowH
 		ink, sub := cText, cSub
 		switch {
 		case v.top+i == v.sel:
-			g.rect(x+2, y, w-4, fbRowH, a.theme())
 			ink = inkOn(a.theme())
 			sub = mix(ink, a.theme(), 0.35)
 		case v.marks[e.path]:
@@ -1146,12 +1155,14 @@ func (v *TrashView) Draw(a *App) {
 	if n == 0 {
 		g.textC(W/2, fbY+30, "The trash is empty", cSub, 1, false)
 	}
+	if n > 0 { // first, under the text: it springs from row to row
+		g.rect(x+2, fbY+(v.sel-v.top)*fbRowH+a.selOffset(v, v.sel, v.top, fbRowH), w-4, fbRowH, a.theme())
+	}
 	for i := 0; i < fbRows && v.top+i < n; i++ {
 		it := v.items[v.top+i]
 		y := fbY + i*fbRowH
 		ink, sub := cText, cSub
 		if v.top+i == v.sel {
-			g.rect(x+2, y, w-4, fbRowH, a.theme())
 			ink = inkOn(a.theme())
 			sub = mix(ink, a.theme(), 0.35)
 		}

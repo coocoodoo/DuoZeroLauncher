@@ -443,6 +443,7 @@ func (g *G) dsInfo(x, y, w, h int, base RGB) {
 
 // dsAlert is the alert box: black/dark-grey stripes inside the orange frame.
 func (g *G) dsAlert(x, y, w, h int) {
+	g.box = fxRect{x, y, w, h}
 	for i := 0; i < h; i++ {
 		c := cBlack
 		if (i/1)%2 == 1 {

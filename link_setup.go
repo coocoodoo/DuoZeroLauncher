@@ -115,6 +115,7 @@ func (v *LinkSetup) update(a *App, stations int) {
 		v.step = setupDone
 	}
 	if v.step != was {
+		a.slide(1, 0)
 		a.snd.Play(map[bool]string{true: "launch", false: "notice"}[v.step == setupDone])
 	}
 	a.dirty = true
@@ -136,9 +137,11 @@ func (v *LinkSetup) Key(a *App, k cp0.Key) {
 			return
 		}
 		v.step++
+		a.slide(1, 0)
 		a.snd.Play("select")
 	case (k.Slot() == 1 || k.Name == "LEFT") && v.step > setupJoin:
 		v.step--
+		a.slide(-1, 0)
 		a.snd.Play("move")
 	}
 }

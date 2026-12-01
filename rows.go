@@ -219,8 +219,12 @@ func (l *RowList) Draw(a *App) {
 	}
 	x, w := 8, W-22
 	for i := l.top; i < len(l.Rows) && i < l.top+rowsVisible; i++ {
-		y := barH + 3 + (i-l.top)*17
-		drawRow(a, x, y, w, l.Rows[i], i == l.Sel)
+		if i != l.Sel {
+			drawRow(a, x, barH+3+(i-l.top)*17, w, l.Rows[i], false)
+		}
+	}
+	if i := l.Sel; i >= l.top && i < len(l.Rows) { // last: it may be springing over its neighbours
+		drawRow(a, x, barH+3+(i-l.top)*17+a.selOffset(l, l.Sel, l.top, 17), w, l.Rows[i], true)
 	}
 	// scroll marker
 	if len(l.Rows) > rowsVisible {

@@ -197,11 +197,7 @@ func (v *CarAsk) Draw(a *App) {
 
 // linkBox draws the screen below, dimmed, and a DS alert box h px tall on it.
 func linkBox(a *App, v View, h int) (g *G, x, y, w, bh int) {
-	for i := len(a.stack) - 1; i > 0; i-- {
-		if a.stack[i] == v {
-			a.stack[i-1].Draw(a)
-		}
-	}
+	a.drawBelow(v)
 	g = a.g
 	g.noClip()
 	g.shade(0, 0, W, 132, cBlack, 0.35)

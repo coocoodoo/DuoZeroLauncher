@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,6 +38,7 @@ type Sound struct {
 	Volume float64 // 0..1
 	On     bool
 	voices []*voice
+	bumps  atomic.Int32 // how often "bump" was asked for
 	wake   chan struct{}
 }
 
@@ -184,6 +186,9 @@ func (s *Sound) Close() {
 
 // Play starts a named effect. Repeating a sound restarts it rather than piling copies up.
 func (s *Sound) Play(name string) {
+	if name == "bump" { // also with the sounds off: the screen answers too (App.dispatch)
+		s.bumps.Add(1)
+	}
 	if !s.On || s.Volume <= 0 {
 		return
 	}

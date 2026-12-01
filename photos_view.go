@@ -700,7 +700,7 @@ func (v *PhotoView) Draw(a *App) {
 	if f := now.Sub(v.fadeAt).Seconds(); f < 0.3 && len(v.fadeFrom) == len(g.s.Px) {
 		t := 1 - f/0.3 // the old picture fading into the new
 		for i := 0; i < W*ah; i++ {
-			g.s.Px[i] = blend565(g.s.Px[i], v.fadeFrom[i], t)
+			g.s.Px[i] = fxBlend(g.s.Px[i], v.fadeFrom[i], fxAlpha(t, 1))
 		}
 	}
 	if !v.full && len(v.items) > 0 { // a strip with where we are
@@ -717,15 +717,6 @@ func (v *PhotoView) Draw(a *App) {
 	if v.info {
 		v.drawInfo(a)
 	}
-}
-
-func blend565(a, b uint16, t float64) uint16 {
-	k := int(t * 32)
-	ch := func(sh, m int) uint16 {
-		ca, cb := int(a>>sh)&m, int(b>>sh)&m
-		return uint16((ca*(32-k)+cb*k)/32) << sh
-	}
-	return ch(11, 31) | ch(5, 63) | ch(0, 31)
 }
 
 func (v *PhotoView) drawInfo(a *App) {

@@ -216,9 +216,7 @@ func (v *LinkPair) Bar(a *App) []BarItem {
 }
 
 func (v *LinkPair) Draw(a *App) {
-	if len(a.stack) >= 2 {
-		a.stack[len(a.stack)-2].Draw(a)
-	}
+	a.drawBelow(v)
 	g := a.g
 	g.noClip()
 	g.shade(0, 0, W, 132, cBlack, 0.35)

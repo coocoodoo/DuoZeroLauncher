@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.27.0"
+const version = "0.28.0"
 
 // View is one screen (home, settings, a dialog...).
 type View interface {
@@ -103,6 +103,7 @@ type App struct {
 	car          carWatch     // looks for the car's Wi-Fi
 	linkWifiUp   bool         // Duo Link's own Wi-Fi (the hotspot) is up
 	appRunning   atomic.Bool  // another app has the screen (runApp)
+	fx           uiFX         // how screens, boxes and lists move (fx.go)
 	desk         deskState    // desktop mode (desktop.go)
 	musicLib     *MusicLib    // Music's library, where it was left
 	music        *musicPlayer // Music (built in): plays on when its screen is closed
@@ -156,6 +157,7 @@ func main() {
 		k.Releases = true // Tab tap vs hold needs the release
 		a.keys = realKeys{k}
 	}
+	a.fx.on = a.cfg.Anim && !a.sim
 	a.applySound()
 	a.rescan()
 	a.status.refresh(true)
@@ -229,16 +231,31 @@ func (a *App) pop() {
 	a.syncText()
 }
 
+// drawBelow draws the screen below v, for boxes that show it around them. Below v, not below the
+// top: with another box over it (the battery alert over a question), "the one below the top" is v
+// itself, which then drew itself for ever, and Duo crashed.
+func (a *App) drawBelow(v View) {
+	for i := len(a.stack) - 1; i > 0; i-- {
+		if a.stack[i] == v {
+			a.stack[i-1].Draw(a)
+			return
+		}
+	}
+}
+
 // replace swaps the top view.
 func (a *App) replace(v View) { a.stack[len(a.stack)-1] = v; a.dirty = true; a.syncText() }
 
 func (a *App) theme() RGB { return a.cfg.theme() }
 
+// toastTime is how long a message at the bottom stays.
+const toastTime = 2500 * time.Millisecond
+
 func (a *App) notify(msg string, bad bool) {
 	if a.appRunning.Load() {
 		return // an app has the screen and the speaker: nothing to show it on
 	}
-	a.toast, a.toastBad, a.toastTill = msg, bad, time.Now().Add(2500*time.Millisecond)
+	a.toast, a.toastBad, a.toastTill = msg, bad, time.Now().Add(toastTime)
 	if bad {
 		a.snd.Play("error")
 	} else {
@@ -331,8 +348,9 @@ func (a *App) loop() {
 		wait := 250
 		if a.animating() {
 			wait = 33
-			if a.touchHot() {
-				wait = 16 // a finger on the stereo: keep up with it
+			if a.touchHot() || a.fx.active() {
+				// as fast as the screen goes, counting the time the last frame took to draw
+				wait = int(max(time.Millisecond, fxFrame-time.Since(frame)) / time.Millisecond)
 			}
 		}
 		if a.dimLevel == 2 {
@@ -403,7 +421,7 @@ func (a *App) animating() bool {
 		return true
 	}
 	now := time.Now()
-	return now.Before(a.toastTill) || now.Before(a.pressTill) || a.busy() != "" ||
+	return a.fx.active() || now.Before(a.toastTill) || now.Before(a.pressTill) || a.busy() != "" ||
 		now.Before(a.vol.shownTill) || now.Before(a.bri.shownTill) || now.Before(a.flashUntil)
 }
 
@@ -626,7 +644,18 @@ func (a *App) dispatch(k cp0.Key) {
 		}
 		return
 	}
+	bumps := a.snd.bumps.Load()
 	a.top().Key(a, k)
+	if a.snd.bumps.Load() != bumps { // past the end of something: the screen gives way and springs back
+		name := k.Name
+		switch k.Slot() { // LESS and MORE on the key bar
+		case 1:
+			name = "LEFT"
+		case 2:
+			name = "RIGHT"
+		}
+		a.fx.band(name)
+	}
 	a.dirty = true
 }
 
@@ -685,13 +714,17 @@ func (a *App) checkAlarm() {
 func (a *App) draw() {
 	a.dirty = false
 	g := a.g
+	a.fx.before(g.s.Px)
 	g.noClip()
+	g.box = fxRect{}
 	v := a.top()
 	v.Draw(a)
 	g.noClip()
-	if items := v.Bar(a); items != nil {
+	items := v.Bar(a)
+	if items != nil {
 		a.drawBar(items)
 	}
+	a.fx.after(a, g.s.Px, g.box, items != nil)
 	msg := a.busy()
 	a.loadingSound(msg != "")
 	if msg != "" {
@@ -757,6 +790,9 @@ func (a *App) drawBar(items []BarItem) {
 		}
 		g.textSmallC(x, y0+4, titleCase(it.Label), ink)
 		bx, by := x-15, 144
+		if pressed && a.fx.on {
+			by += fxKeyDrop(1 - float64(time.Until(a.pressTill)-(180*time.Millisecond-fxKeyTime))/float64(fxKeyTime))
+		}
 		base := cButton
 		if pressed {
 			base = a.theme()
@@ -789,6 +825,9 @@ func (a *App) drawToast() {
 	g := a.g
 	w := min(textW(a.toast, 1, false)+20, 300)
 	x, y := (W-w)/2, 106
+	if shown := toastTime - time.Until(a.toastTill); a.fx.on && shown < fxPopTime { // it comes up with a bounce
+		y += int(18 * (1 - springOut(max(0, float64(shown)/float64(fxPopTime)), 2.4)))
+	}
 	g.dsStatus(x, y, w, 21)
 	c := cWhite
 	if a.toastBad {
@@ -989,6 +1028,7 @@ func (a *App) runApp(e *Entry, argv []string, env []string) {
 	}
 	a.guardCorner(true)
 	a.launch = nil
+	a.fx.forget()   // the app drew over what was there
 	a.touchQ.take() // touches from before the app opened
 	a.touch = touchTrack{}
 	a.appTouchMu.Lock()

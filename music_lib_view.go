@@ -61,6 +61,9 @@ func openLibrary(a *App) {
 func (v *MusicLib) push(a *App, p *libPage) {
 	v.pages = append(v.pages, p)
 	p.rev, p.shown = -1, time.Now()
+	if len(v.pages) > 1 { // (the first page comes with the screen)
+		a.slide(1, 0)
+	}
 	v.refresh(a)
 }
 
@@ -70,6 +73,7 @@ func (v *MusicLib) back(a *App) bool {
 	}
 	v.pages = v.pages[:len(v.pages)-1]
 	v.page().stale = true
+	a.slide(-1, 0)
 	a.snd.Play("back")
 	return true
 }
@@ -444,12 +448,14 @@ func (v *MusicLib) Draw(a *App) {
 	if st.cur < len(st.tracks) {
 		playing = st.tracks[st.cur]
 	}
+	if n > 0 { // first, under the text: it springs from row to row
+		g.rect(x+3, y+3+(p.sel-p.top)*12+a.selOffset(v, p.sel, p.top, 12), w-10, 12, a.theme())
+	}
 	for i := 0; i < musRows && p.top+i < n; i++ {
 		r := p.rows[p.top+i]
 		ry := y + 3 + i*12
 		ink, sub := cText, cSub
 		if p.top+i == p.sel {
-			g.rect(x+3, ry, w-10, 12, a.theme())
 			ink = inkOn(a.theme())
 			sub = mix(ink, a.theme(), 0.3)
 		}

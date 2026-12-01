@@ -46,6 +46,14 @@ func (s *Settings) Animating(a *App) bool { return time.Since(s.t0) < 300*time.M
 
 func (s *Settings) Key(a *App, k cp0.Key) {
 	n := len(s.tiles)
+	from := s.sel / tilesPerPage
+	defer func() {
+		if to := s.sel / tilesPerPage; to > from {
+			a.slide(1, 0)
+		} else if to < from {
+			a.slide(-1, 0)
+		}
+	}()
 	move := func(d int) {
 		s.sel = (s.sel + d + n) % n
 		s.t0 = time.Now()
@@ -151,6 +159,13 @@ func screenPage(a *App) View {
 					a.notify("Cannot change brightness", true)
 				}
 				a.savedLight = r.Num * maxv / 100
+			}},
+		&Row{Label: "Animations", Kind: rowToggle, On: a.cfg.Anim,
+			Do: func(a *App, r *Row) {
+				a.cfg.Anim = r.On
+				a.fx.forget()
+				a.fx.on = r.On && !a.sim
+				a.save()
 			}},
 		&Row{Label: "Dim after", Kind: rowChoice, Choices: dimNames, Choice: choiceIndex(dimVals, a.cfg.DimAfter),
 			Do: func(a *App, r *Row) { a.cfg.DimAfter = dimVals[r.Choice]; a.save() }},

@@ -497,12 +497,14 @@ func drawMusicList(a *App, title func(), labels []string, dirs []bool, sel, play
 		g.text(x+10, y+6, empty, cSub, 1, false)
 	}
 	st := a.musicPlayer().state()
+	if n > 0 { // first, under the text: it springs from row to row
+		g.rect(x+3, y+3+(sel-*top)*12+a.selOffset(a.top(), sel, *top, 12), w-10, 12, a.theme())
+	}
 	for i := 0; i < musRows && *top+i < n; i++ {
 		idx := *top + i
 		ry := y + 3 + i*12
 		ink := cText
 		if idx == sel {
-			g.rect(x+3, ry, w-10, 12, a.theme())
 			ink = inkOn(a.theme())
 		}
 		lx, tx := x+8, x+22
@@ -650,6 +652,7 @@ func (v *MusicFiles) Key(a *App, k cp0.Key) {
 			from := filepath.Base(v.dir)
 			v.dir = parent
 			v.load()
+			a.slide(-1, 0)
 			for i, nm := range v.names {
 				if nm == from {
 					v.sel = i
@@ -679,6 +682,7 @@ func (v *MusicFiles) open(a *App) {
 		if isDir(next) {
 			v.dir = next
 			v.load()
+			a.slide(map[bool]int{true: -1, false: 1}[name == ".."], 0)
 			a.snd.Play("select")
 		}
 		return

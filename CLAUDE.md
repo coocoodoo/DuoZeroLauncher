@@ -309,6 +309,34 @@ then reboot, or ask the user to restart it.
   `zc-app install`. "Receive from an address" for networks that block broadcasts.
   `dlplay_test.go` shares an app over loopback.
 
+## Local changes (0.28.0)
+
+- Motion (`fx.go`, the user: "a pop or rubberband effect when navigating the UI ... smooth
+  transitions but very fast"). Screens don't animate themselves. `App.draw` draws a frame as
+  always, and `uiFX` compares it with the last one and moves the finished pixels: a deeper stack
+  slides in from the right, a shallower one from the left, a box (`G.box`, set by `dsAlert`) pops
+  in or shrinks away. A "bump" during `dispatch` (`Sound.bumps`, also with the sounds off)
+  stretches the part between the title and the key bar. New screens get all of it for free.
+- What has to ask: `a.slide(dx, dy)` when a page changes inside one screen (Settings, Files,
+  Music, the stereo setup), `a.selOffset` where a list draws its highlight (draw the highlight
+  before the rows; at most 5 px off, so the chosen text stays readable), `g.box` for a box that
+  isn't drawn with `dsAlert` (an app's details). The home strip is a spring (`stripSpring`).
+- Rules: transitions take under 0.2 s (`TestFxCurves`), the strip settles within 0.36 s at worst,
+  and neither holds up a key. A change during one starts from what is on screen. Once it ends, a
+  frame is exactly what the screen drew (`TestFxLeavesFramesAlone`). **Locking cuts everything and
+  clears the kept frames, whatever is on top** (`TestFxLockHidesEverything`): keep it that way, or
+  the open screen can be seen fading away. Off in scripted runs and tests (`fx.on`); tests use
+  their own clock (`fxApp`).
+- On the Cardputer, added per frame: nothing moving 0.04 ms, the band 0.5, a slide 1.1, a pop
+  3.4 (drawing the home screen: 3.9). Sending a frame to the LCD isn't measured; its SPI link
+  (60 MHz) can take 69 a second. While something moves, the main loop aims at one frame every
+  16 ms, counting the time the last one took.
+- **Crash fixed, in every version before:** `Confirm`, `BatteryAlert`, `PopMenu` and `LinkPair`
+  drew `a.stack[len(a.stack)-2]`. With another box on top that is the box itself, which drew
+  itself until the stack overflowed (a low battery alert over a question was enough). Boxes use
+  `a.drawBelow(v)` (`TestBoxesOverBoxes`). Never count from the top of the stack in a `Draw`.
+- Photos' fade uses `fxBlend` too (the same pixels: `TestFxBlend`).
+
 ## Local changes (0.27.0)
 
 - Desktop mode (`desktop.go`, the user: "Plug HDMI and USB dongle?"): the Raspberry Pi desktop
@@ -337,7 +365,7 @@ then reboot, or ask the user to restart it.
 - On `DeskView` 8 is HIDE and 7 is CLOSE. It was the other way round, and the user, told to
   press 8 to leave the mouse mode, asked "so you want me to close desktop?". 8 goes back
   everywhere in Duo: never put something that loses work on it (`TestDesktop8NeverCloses`).
-- A screen that's plugged back in comes back at its own size: on the TV the desktop went from
+- A screen that's plugged back in comes back at its own size: on a 1080p screen it went from
   720p to 1080p. `deskLook` sets the chosen size again (`deskSetMode`, wlr-randr as the user).
 - The desktop is never closed by itself. Unplugged for 30 s, Duo offers to. `showDesk` never
   opens over the lock screen (it would go round the PIN).

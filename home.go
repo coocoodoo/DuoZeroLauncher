@@ -35,6 +35,7 @@ var cShadow = hex(0x18202c)
 type Home struct {
 	sel      int
 	slide    float64 // strip offset in tiles, eases to 0
+	slideV   float64 // how fast that offset changes, in tiles a second (the spring)
 	drag     bool    // a finger holds the strip (Duo Link): it doesn't ease
 	last     time.Time
 	key      string
@@ -101,6 +102,7 @@ func (h *Home) showRecent(a *App, on bool) {
 		h.key = h.allKey
 		h.keep(a)
 	}
+	a.slide(0, map[bool]int{true: -1, false: 1}[on])
 	a.snd.Play("open")
 }
 
@@ -139,7 +141,7 @@ func (h *Home) move(a *App, d int) {
 }
 
 func (h *Home) Animating(a *App) bool {
-	if !h.drag && math.Abs(h.slide) > 0.02 {
+	if !h.drag && (math.Abs(h.slide) > 0.02 || h.slideV != 0) {
 		return true
 	}
 	key := ""
@@ -262,7 +264,13 @@ func (h *Home) frameDT() float64 {
 
 func (h *Home) Draw(a *App) {
 	dt := h.frameDT()
-	if !h.drag {
+	switch {
+	case h.drag:
+		h.slideV = 0
+	case a.fx.on: // a spring: a little too far, and back
+		h.slide, h.slideV = stripSpring(h.slide, h.slideV, dt)
+	default:
+		h.slideV = 0
 		h.slide *= math.Exp(-dt * 16)
 		if math.Abs(h.slide) < 0.02 {
 			h.slide = 0
