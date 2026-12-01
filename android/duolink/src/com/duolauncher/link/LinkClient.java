@@ -22,7 +22,7 @@ import org.json.JSONObject;
  */
 final class LinkClient {
     // client -> Cardputer
-    static final int HELLO = 1, PAIR = 2, KEY = 3, TEXT = 4, PING = 5, ACK = 6;
+    static final int HELLO = 1, PAIR = 2, KEY = 3, TEXT = 4, PING = 5, ACK = 6, TOUCH = 7;
     // Cardputer -> client
     static final int WELCOME = 0x81, NEEDPAIR = 0x82, DENIED = 0x83, FRAME = 0x84, PONG = 0x85, WRONGCODE = 0x86, AUDIO = 0x87;
 
@@ -37,6 +37,7 @@ final class LinkClient {
     final int port;
     final String id; // the Cardputer's id from its announcement (or host:port)
     volatile int w = 320, h = 170;
+    volatile boolean touch; // this Cardputer takes touches (Duo Launcher 0.23 and later)
     volatile short[] px = new short[320 * 170];
     final Object pxLock = new Object();
 
@@ -99,6 +100,13 @@ final class LinkClient {
         send(KEY, new byte[] {(byte) (code >>> 8), (byte) code, (byte) (down ? 1 : 0)});
     }
 
+    static final int DOWN = 0, MOVE = 1, UP = 2, CANCEL = 3;
+
+    /** A finger on the picture, in the Cardputer's own pixels. */
+    void sendTouch(int action, int x, int y) {
+        send(TOUCH, new byte[] {(byte) action, (byte) (x >>> 8), (byte) x, (byte) (y >>> 8), (byte) y});
+    }
+
     void sendText(String s) {
         if (!s.isEmpty()) send(TEXT, s.getBytes(StandardCharsets.UTF_8));
     }
@@ -144,7 +152,7 @@ final class LinkClient {
             JSONObject hello = new JSONObject();
             hello.put("name", myName);
             hello.put("token", token == null ? "" : token);
-            hello.put("v", 2);
+            hello.put("v", 3);
             hello.put("audio", true);
             send(HELLO, hello.toString().getBytes(StandardCharsets.UTF_8));
 
@@ -169,6 +177,7 @@ final class LinkClient {
                                 px = new short[nw * nh];
                             }
                         }
+                        touch = j.optBoolean("touch", false);
                         listener.onWelcome(j.optString("name", host), j.optString("token", ""), j.optString("id", ""));
                         break;
                     }

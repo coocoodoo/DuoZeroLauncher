@@ -922,9 +922,13 @@ func clockPage(a *App) View {
 		info := timeInfo()
 		ntp := info["NTP"] == "yes"
 		l.Rows = []*Row{
-			{Label: "Now", Value: time.Now().Format("Mon Jan 2 2006, 15:04")},
-			{Label: "24-hour clock", Kind: rowToggle, On: a.cfg.Clock24,
-				Do: func(a *App, r *Row) { a.cfg.Clock24 = r.On; a.save() }},
+			{Label: "Now", Value: time.Now().Format("Mon Jan 2 2006, " + clockLayout(a.cfg))},
+			{Label: "Time format", Kind: rowChoice, Choices: []string{"12-HOUR (AM/PM)", "24-HOUR"}, Choice: btoi(a.cfg.Clock24),
+				Do: func(a *App, r *Row) {
+					a.cfg.Clock24 = r.Choice == 1
+					a.save()
+					l.Refresh(a, l)
+				}},
 			{Label: "Set by the network", Kind: rowToggle, On: ntp, Off: info["CanNTP"] == "no",
 				Do: func(a *App, r *Row) {
 					want := r.On
@@ -943,7 +947,7 @@ func clockPage(a *App) View {
 							sudoRun(a, l, "Needed to set the clock", []string{"timedatectl", "set-time", strings.TrimSpace(s) + ":00"}, "Clock set")
 						}))
 				}},
-			{Label: "Time zone", Kind: rowLink, Value: info["Timezone"], Do: func(a *App, r *Row) { pickZone(a, l) }},
+			{Label: "Time zone", Kind: rowLink, Value: zoneLabel(info["Timezone"], time.Now()), Do: func(a *App, r *Row) { pickZone(a, l) }},
 			{Label: "Alarm", Kind: rowToggle, On: a.cfg.AlarmOn, Value: fmtClock(a.cfg, a.cfg.AlarmH, a.cfg.AlarmM),
 				Do: func(a *App, r *Row) { a.cfg.AlarmOn = r.On; a.save() }},
 			{Label: "Alarm hour", Kind: rowSlider, Num: a.cfg.AlarmH, Min: 0, Max: 23, Step: 1,
@@ -986,7 +990,94 @@ func sudoRun(a *App, l *RowList, why string, argv []string, okMsg string) {
 	})
 }
 
+// clockLayout is how times are written (Go's layout), 12- or 24-hour.
+func clockLayout(c *Config) string {
+	if c.Clock24 {
+		return "15:04"
+	}
+	return "3:04 PM"
+}
+
+// zoneLabel is a time zone's city with its offset now: "New York (UTC-5)".
+func zoneLabel(zone string, now time.Time) string {
+	loc, err := time.LoadLocation(zone)
+	if zone == "" || err != nil {
+		return zone
+	}
+	_, sec := now.In(loc).Zone()
+	sign := "+"
+	if sec < 0 {
+		sign, sec = "-", -sec
+	}
+	off := "UTC" + sign + itoa(sec/3600)
+	if m := sec % 3600 / 60; m != 0 {
+		off += fmt.Sprintf(":%02d", m)
+	}
+	city := zone[strings.LastIndex(zone, "/")+1:]
+	return strings.ReplaceAll(city, "_", " ") + " (" + off + ")"
+}
+
+// commonZones are offered before the full list, west to east.
+var commonZones = [][2]string{
+	{"Hawaii", "Pacific/Honolulu"}, {"Alaska", "America/Anchorage"}, {"US Pacific", "America/Los_Angeles"},
+	{"US Mountain", "America/Denver"}, {"Arizona", "America/Phoenix"}, {"US Central", "America/Chicago"},
+	{"US Eastern", "America/New_York"}, {"Puerto Rico", "America/Puerto_Rico"}, {"Sao Paulo", "America/Sao_Paulo"},
+	{"UTC", "Etc/UTC"}, {"London", "Europe/London"}, {"Central Europe", "Europe/Paris"},
+	{"Eastern Europe", "Europe/Athens"}, {"Dubai", "Asia/Dubai"}, {"India", "Asia/Kolkata"},
+	{"China", "Asia/Shanghai"}, {"Japan", "Asia/Tokyo"}, {"Sydney", "Australia/Sydney"},
+}
+
+// setZone changes the system's time zone, and Duo's own: Go reads it once, when it starts, so
+// Duo's clock would stay in the old one until a restart.
+func setZone(a *App, parent *RowList, zone string) {
+	a.withSudo("Needed to change the time zone", func(pw string) {
+		a.background("Changing the time zone...", func() error {
+			out, err := runSudo(pw, 20*time.Second, "timedatectl", "set-timezone", zone)
+			if err != nil && out != "" {
+				return fmt.Errorf("%s", firstLine(out, err))
+			}
+			return err
+		}, func(err error) {
+			if err != nil {
+				a.notify(err.Error(), true)
+			} else {
+				if loc, e := time.LoadLocation(zone); e == nil {
+					time.Local = loc
+				}
+				a.notify("Time zone: "+zoneLabel(zone, time.Now()), false)
+			}
+			parent.Refresh(a, parent)
+		})
+	})
+}
+
+// pickZone shows the common time zones (with the time there now), then all of them.
 func pickZone(a *App, parent *RowList) {
+	l := page("TIME ZONE", artClock)
+	cur := timeInfo()["Timezone"]
+	for _, z := range commonZones {
+		z := z
+		loc, err := time.LoadLocation(z[1])
+		if err != nil {
+			continue
+		}
+		if z[1] == cur {
+			l.Sel = len(l.Rows)
+		}
+		l.Rows = append(l.Rows, &Row{Label: z[0], Kind: rowAction, Value: time.Now().In(loc).Format("Mon " + clockLayout(a.cfg)),
+			Do: func(a *App, r *Row) {
+				a.pop()
+				setZone(a, parent, z[1])
+			}})
+	}
+	l.Rows = append(l.Rows, &Row{Label: "All time zones", Kind: rowLink, Do: func(a *App, r *Row) { allZones(a, parent) }})
+	if cur != "" {
+		l.Footer = "Now set to " + zoneLabel(cur, time.Now())
+	}
+	a.push(l)
+}
+
+func allZones(a *App, parent *RowList) {
 	zones := timezones()
 	if len(zones) == 0 {
 		a.notify("No time zone list", true)
@@ -1004,7 +1095,7 @@ func pickZone(a *App, parent *RowList) {
 		}
 		regions[reg] = append(regions[reg], z)
 	}
-	l := page("TIME ZONE", artClock)
+	l := page("ALL TIME ZONES", artClock)
 	for _, reg := range order {
 		reg := reg
 		l.Rows = append(l.Rows, &Row{Label: reg, Kind: rowLink, Value: fmt.Sprint(len(regions[reg])), Do: func(a *App, r *Row) {
@@ -1012,9 +1103,10 @@ func pickZone(a *App, parent *RowList) {
 			for _, z := range regions[reg] {
 				z := z
 				zl.Rows = append(zl.Rows, &Row{Label: z, Kind: rowAction, Do: func(a *App, r *Row) {
+					a.pop() // this list, the regions, the common ones
 					a.pop()
 					a.pop()
-					sudoRun(a, parent, "Needed to change the time zone", []string{"timedatectl", "set-timezone", z}, "Time zone "+z)
+					setZone(a, parent, z)
 				}})
 			}
 			a.push(zl)

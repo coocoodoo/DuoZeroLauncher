@@ -61,7 +61,7 @@ launcher only when you pick Settings > Launcher > "Back to the system launcher".
   sounds), Wi-Fi (on/off, scan and join, hidden networks, saved networks), Ethernet, Bluetooth
   (power, visibility, name, paired devices, pairing), Ports (Ext/Grove 5V), Battery, Launcher (sort,
   show/hide apps, uninstall apps, removed apps, favourites, updates), Developer (ADB, SSH server, last app's output), User (name, favourite
-  colour, birthday, message, PIN, device name), Clock (24-hour, network time, set time, time zone,
+  colour, birthday, message, PIN, device name), Clock (12- or 24-hour, network time, set time, time zone,
   alarm), System (versions, memory, storage, licences, restart, power off). Admin actions ask for
   the account password on the device when they need it (kept in memory for 10 minutes); you never
   have to run sudo in a terminal.
@@ -101,6 +101,12 @@ apart with the music, a hyperspace tunnel, a synthwave horizon, a DNA helix and 
 queue or the folders; F/X volume, Z/C seek. It keeps playing after you close it (a note shows
 in the status bar). Needs ffmpeg (`sudo apt install ffmpeg`).
 
+Music remembers its queue and place, so after a restart it carries on. **Library** (key 8 on the
+queue, or Tab) sorts your songs by their tags: Artists, Albums, Songs, Genres, Years, Decades and
+Composers, plus Favourites (L on a song), Recently played, Most played, Recently added, Search (/)
+and Folders. A plays everything in what's chosen. New tags are read in the background. Choose the
+folder under Library > Music folder.
+
 ## Duo Link: on a car stereo
 
 Settings > Launcher > **Duo Link** shows the Cardputer's screen on an Android car stereo (the
@@ -122,6 +128,19 @@ Connect over to SHARED WI-FI to use a network both are already on (the stereo's 
 
 The Cardputer's sound plays on the stereo too (Settings > Duo Link > Sound on the stereo), and
 the Cardputer's own speaker goes quiet while it does; it plays again when the stereo leaves.
+**In the car:** press **L** on the home screen to connect. To be asked instead, choose Settings >
+Duo Link > **Car Wi-Fi**: a network that's only there when the car is, like the stereo's own
+hotspot. When it comes in range Duo shows "DUO LINK DETECTED" with Yes or No. (The Cardputer's own
+`DuoLink-...` network can't be the sign: it isn't there until Duo turns it on.) Connected this way,
+Duo Link turns off by itself 3 minutes after the stereo is gone and the Cardputer goes back to its
+usual Wi-Fi.
+
+**Touch:** the home screen's apps follow your finger. Tap one to choose it and again to open it, or
+tap the clock for the calendar; swipe up for recent apps. Lists scroll with your finger and a tap
+uses a row. In other apps a swipe is an arrow key and a double tap is Enter. Two fingers are Back
+(Esc). **Hide** takes the side buttons away so the picture fills the screen; the tab at the right
+edge brings them back.
+
 Duo Link works over **Wi-Fi only**: a link over the USB cable kept dropping, so it is refused,
 and USB only charges the Cardputer. The Cardputer's Wi-Fi needs the Doctor's "Wi-Fi settings
 allowed" fix (0.20.0 adds the hotspot permission to it).

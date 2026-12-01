@@ -308,6 +308,49 @@ then reboot, or ask the user to restart it.
   `zc-app install`. "Receive from an address" for networks that block broadcasts.
   `dlplay_test.go` shares an app over loopback.
 
+## Local changes (0.23.0)
+
+- Touch over Duo Link (`link_touch.go`, app 1.3). The user: "when I swipe left it goes right". The
+  app used to send one arrow key when the finger lifted (left swipe = LEFT). Now WELCOME says
+  `"touch": true` and the app sends TOUCH (7: action, x, y in screen pixels) as it happens;
+  `touchQueue` merges moves, `Inject(0, 0)` only wakes `Poll`. Home: `dragBy`/`settleSel` keep the
+  strip under the finger while the choice moves on, `release` glides with the finger's speed.
+  `dragFor` says what dragging does on each screen (lists go with the finger), `Tapper` screens
+  take taps. Other apps get arrow keys (fingers' own direction) and a double tap = Enter. Taps
+  never press Enter where text is typed. `drawLower` draws the tiles around the middle of the
+  strip, not around the chosen one, so a glide of 5 apps has no gap.
+- Snappier: while hot (1.5 s after a touch or key) frames go out up to 60 a second with 3 in
+  flight, and Duo draws up to 60 a second (`touchHot`). 25 and 2 otherwise.
+- App 1.3: Hide (kept in its settings) takes the side buttons away and the picture fills the
+  screen; a tab at the right edge brings them back (also a switch on the search page). Two
+  fingers on the picture hold Esc. With an older Duo it still sends arrow keys, sideways flipped.
+- The car (`link_car.go`): L on the home screen, "Connect now", or YES to "DUO LINK DETECTED"
+  call `linkGo` (`LinkGo` shows the steps). `checkCar` looks for `Config.LinkCar` (Settings > Duo
+  Link > Car Wi-Fi) and asks once per arrival (`carWatch`, 10 minutes unseen = a new one), only
+  over the screens in `canAskCar`. The Cardputer's own DuoLink-... network can't be the sign: the
+  Cardputer makes it. Started this way with Duo Link off in Settings it is a trip (`linkTrip`):
+  it turns off 3 minutes after the stereo left (5 if none came), and the saver leaves Wi-Fi
+  alone meanwhile. `hotspotMu` keeps turning the hotspot on and off in order; at start-up with
+  Duo Link off a hotspot left by a crash is taken down.
+- The time is always left of the battery (`drawStatus`, which returns where it starts so titles
+  stop before it). 12-hour is the default; the setting is now `clock=12|24`: the old `clock24=1`
+  was the old default, so it is ignored. Settings > Clock: Time format, and Time zone lists
+  common ones with the time there. `setZone` also sets `time.Local`: Go reads the zone once, so
+  Duo's clock kept the old one until it restarted.
+- Music carries on after a restart (`music_resume.go`): `music-queue` (songs and play order) and
+  `music-pos` (song and second; every 10 s, on pause, song changes and exit). Opening Music, or
+  PLAY on the media keys, resumes. Songs that are gone are skipped; if all are (no SD card) the
+  files are kept.
+- Music's Library (`music_lib.go`, `music_lib_view.go`; key 8 on the queue, or Tab): Artists (by
+  album artist, so "feat." guests aren't artists), Albums, Songs, Genres ("a; b" is both), Years,
+  Decades, Composers, Favourites (L), Recently played, Most played (30 s heard counts), Recently
+  added, Search (/), Folders, Music folder. ffprobe reads tags in the background, kept in
+  `~/.cache/dslauncher/music-library.json` by path, size and date; favourites and counts in
+  `~/.config/dslauncher/music-stats.json`. `musicSong`s are replaced, never changed, once listed.
+  Lock order: the player's lock, then the library's; `changed` is called with neither.
+- Tests: `link_touch_test.go`, `music_lib_test.go` (`DSL_DOC_SHOTS=<dir>` saves the screens).
+  Not tried yet: the app on a real stereo.
+
 ## Local changes (0.22.0)
 
 - Battery saver (`saver.go`; Settings > Screen > Battery saver, `Config.Saver`, on by default):

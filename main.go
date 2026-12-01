@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.22.0"
+const version = "0.23.0"
 
 // View is one screen (home, settings, a dialog...).
 type View interface {
@@ -72,31 +72,40 @@ type App struct {
 	sudoPW    string
 	sudoUntil time.Time
 
-	busyMu      sync.Mutex
-	busyText    string
-	progress    float64 // 0..1 shows a progress bar under the busy message; < 0 hides it
-	jobGen      int     // bumped when Esc cancels a job, so its result is dropped
-	work        chan func()
-	quit        bool
-	leave       bool // chosen "Back to the system launcher": exit with exitLeave
-	dirty       bool
-	sim         bool
-	simShots    string
-	shotN       int
-	launch      *Entry // set while an app runs
-	vol         volState
-	bri         briState
-	flashUntil  time.Time   // screenshot flash
-	batWarned   int         // low-battery warning shown: 0 none, 1 low, 2 almost empty
-	doctorAsk   []*docCheck // the start-up check found these; asked about once the home screen shows
-	doctorAskFP string
-	link        *linkServer  // Duo Link: a car stereo showing this screen
-	linkKbd     linkKeyboard // writes the stereo's keys into the keyboard device
-	linkWifiUp  bool         // Duo Link's own Wi-Fi (the hotspot) is up
-	appRunning  atomic.Bool  // another app has the screen (runApp)
-	music       *musicPlayer // Music (built in): plays on when its screen is closed
-	appsCheckAt time.Time    // checkApps: when the launcher folders were last looked at
-	appsStampV  string       // and what they looked like
+	busyMu       sync.Mutex
+	busyText     string
+	progress     float64 // 0..1 shows a progress bar under the busy message; < 0 hides it
+	jobGen       int     // bumped when Esc cancels a job, so its result is dropped
+	work         chan func()
+	quit         bool
+	leave        bool // chosen "Back to the system launcher": exit with exitLeave
+	dirty        bool
+	sim          bool
+	simShots     string
+	shotN        int
+	launch       *Entry // set while an app runs
+	vol          volState
+	bri          briState
+	flashUntil   time.Time   // screenshot flash
+	batWarned    int         // low-battery warning shown: 0 none, 1 low, 2 almost empty
+	doctorAsk    []*docCheck // the start-up check found these; asked about once the home screen shows
+	doctorAskFP  string
+	link         *linkServer  // Duo Link: a car stereo showing this screen
+	linkKbd      linkKeyboard // writes the stereo's keys into the keyboard device
+	touchQ       touchQueue   // touches from the stereo (link_touch.go), for the UI thread
+	touch        touchTrack   // the finger on Duo's screens
+	touchAt      time.Time    // the last touch
+	appTouchMu   sync.Mutex
+	appTouch     touchTrack   // the finger while another app has the screen
+	linkStarting atomic.Bool  // its Wi-Fi is being set up right now
+	trip         *linkTrip    // Duo Link is on for this trip only (link_car.go)
+	car          carWatch     // looks for the car's Wi-Fi
+	linkWifiUp   bool         // Duo Link's own Wi-Fi (the hotspot) is up
+	appRunning   atomic.Bool  // another app has the screen (runApp)
+	musicLib     *MusicLib    // Music's library, where it was left
+	music        *musicPlayer // Music (built in): plays on when its screen is closed
+	appsCheckAt  time.Time    // checkApps: when the launcher folders were last looked at
+	appsStampV   string       // and what they looked like
 
 	loadingOn bool        // the loading ticks are playing (the busy screen's squares are on screen)
 	blanked   bool        // the panel is powered down (screenOff)
@@ -163,6 +172,12 @@ func main() {
 		go cleanupLinkSink() // a Duo that crashed while a stereo played could leave the speaker quiet
 		if a.cfg.LinkOn {
 			a.startLink()
+		} else {
+			go func() { // a Duo that crashed during a trip could leave its Wi-Fi on
+				if hotspotActive() && !a.linkStarting.Load() {
+					stopHotspot()
+				}
+			}()
 		}
 	}
 	a.loop()
@@ -310,9 +325,12 @@ func (a *App) loop() {
 	frame := time.Now()
 	wasAnim := false
 	for !a.quit && !cp0.ShouldQuit() {
-		wait := 33
-		if !a.animating() {
-			wait = 250
+		wait := 250
+		if a.animating() {
+			wait = 33
+			if a.touchHot() {
+				wait = 16 // a finger on the stereo: keep up with it
+			}
 		}
 		if a.dimLevel == 2 {
 			wait = 2000 // asleep: nothing to animate; wake up rarely to save battery
@@ -328,6 +346,10 @@ func (a *App) loop() {
 			default:
 			}
 			break
+		}
+		a.handleTouches()
+		if a.quit {
+			return
 		}
 		for _, k := range keys {
 			a.handle(k)
@@ -348,6 +370,8 @@ func (a *App) loop() {
 		a.checkDoctorAsk()
 		a.checkApps()
 		a.checkSaver()
+		a.checkCar()
+		a.checkTrip()
 		a.checkAlarm()
 		// one more frame after the last animated one: it is the frame that takes a toast or the
 		// volume meter away (they used to stay up to a second longer, until the idle redraw)
@@ -953,6 +977,11 @@ func (a *App) runApp(e *Entry, argv []string, env []string) {
 	}
 	a.guardCorner(true)
 	a.launch = nil
+	a.touchQ.take() // touches from before the app opened
+	a.touch = touchTrack{}
+	a.appTouchMu.Lock()
+	a.appTouch = touchTrack{}
+	a.appTouchMu.Unlock()
 	a.tabArmed, a.tabHeld = false, false
 	a.lastKey = time.Now()
 	a.rescan()
@@ -1063,9 +1092,9 @@ func (a *App) shutdown() {
 	if a.link != nil {
 		a.link.shutdown()
 	}
-	restoreLinkAudio()           // the speaker plays again for whatever runs next
-	a.saverQuit()                // and Wi-Fi is back on
-	if a.leave && a.linkWifiUp { // the stock launcher gets the usual Wi-Fi back
+	restoreLinkAudio()                              // the speaker plays again for whatever runs next
+	a.saverQuit()                                   // and Wi-Fi is back on
+	if (a.leave || a.trip != nil) && a.linkWifiUp { // the stock launcher gets the usual Wi-Fi back
 		stopHotspot()
 	}
 	if a.blanked { // never leave whatever runs next with the panel powered down

@@ -99,6 +99,7 @@ func (a *App) newLink() *linkServer {
 		name:    func() string { return hostname() },
 		capture: func(px []uint16) error { return a.scr.CaptureInto(px, raw) },
 		key:     a.linkKey,
+		touch:   a.linkTouch,
 		pair: func(stereo, code string, cancel func()) {
 			a.work <- func() {
 				if a.dimLevel > 0 {
@@ -146,7 +147,7 @@ func (a *App) startLink() {
 		a.notify("Duo Link can't start: "+err.Error(), true)
 		return
 	}
-	if a.cfg.LinkWifi && !a.linkWifiUp {
+	if a.cfg.LinkWifi && !a.linkWifiUp && !a.linkStarting.Load() {
 		a.startLinkWifi(false, func(err error) {
 			if err != nil {
 				a.notify("Duo Link Wi-Fi: "+err.Error(), true)
@@ -165,7 +166,11 @@ func (a *App) stopLink() {
 // busy); done runs on the UI thread.
 func (a *App) startLinkWifi(busy bool, done func(err error)) {
 	ssid, pass := a.link.hotspotCreds()
-	job := func() error { return startHotspot(ssid, pass) }
+	a.linkStarting.Store(true)
+	job := func() error { // (the flag is cleared here: finish doesn't run if Esc gives up waiting)
+		defer a.linkStarting.Store(false)
+		return startHotspot(ssid, pass)
+	}
 	finish := func(err error) {
 		a.linkWifiUp = err == nil
 		if done != nil {
@@ -251,6 +256,7 @@ func linkPage(a *App) View {
 		l.Rows = []*Row{
 			{Label: "Duo Link", Kind: rowToggle, On: a.cfg.LinkOn, Do: func(a *App, r *Row) {
 				a.cfg.LinkOn = r.On
+				a.trip = nil // on until it's turned off, or off now
 				a.save()
 				if r.On {
 					a.startLink()
@@ -259,6 +265,7 @@ func linkPage(a *App) View {
 				}
 				l.Refresh(a, l)
 			}},
+			{Label: "Connect now", Kind: rowAction, Value: "L ON THE HOME SCREEN", Do: func(a *App, r *Row) { a.linkGo() }},
 			{Label: "Set up a stereo", Kind: rowLink, Do: func(a *App, r *Row) { startLinkSetup(a) }},
 			{Label: "Connect over", Kind: rowChoice, Choices: []string{"CARDPUTER WI-FI", "SHARED WI-FI"},
 				Choice: btoi(!a.cfg.LinkWifi), Do: func(a *App, r *Row) {
@@ -276,6 +283,9 @@ func linkPage(a *App) View {
 					}
 					l.Refresh(a, l)
 				}},
+			{Label: "Car Wi-Fi", Kind: rowLink, Value: carName(a), Do: func(a *App, r *Row) { pickCar(a, l) }},
+			{Label: "Ask when it's in range", Kind: rowToggle, On: a.cfg.LinkFind && a.cfg.LinkCar != "", Off: a.cfg.LinkCar == "",
+				Do: func(a *App, r *Row) { a.cfg.LinkFind = r.On; a.save() }},
 			{Label: "Sound on the stereo", Kind: rowToggle, On: a.cfg.LinkAudio, Do: func(a *App, r *Row) {
 				a.cfg.LinkAudio = r.On
 				a.save()
@@ -323,6 +333,13 @@ func linkPage(a *App) View {
 	return l
 }
 
+func carName(a *App) string {
+	if a.cfg.LinkCar == "" {
+		return "NOT SET"
+	}
+	return a.cfg.LinkCar
+}
+
 func linkHelp(addr string) []string {
 	url := "http://" + addr
 	if addr == "NO NETWORK" {
@@ -341,10 +358,17 @@ func linkHelp(addr string) []string {
 		"",
 		"Connect over SHARED WI-FI instead if the stereo and the Cardputer are on the same network already (the stereo's own hotspot, say).",
 		"",
+		"In the car:",
+		"- Press L on the home screen to connect. Duo Link turned on this way is for this trip: a few minutes after the stereo is gone it turns off by itself, and the Cardputer goes back to its usual Wi-Fi.",
+		"- To be asked instead, choose Car Wi-Fi on this page: a network that's only there when the car is, like the stereo's own hotspot. When it comes in range Duo asks whether to connect. It can't be the Cardputer's own DuoLink network, because that one isn't there until Duo turns it on.",
+		"",
 		"On the stereo:",
-		"- The buttons beside the picture are the arrows, OK (Enter), Back (Esc) and Tab. Hold Tab to lock.",
-		"- Tap Duo's key bar in the picture for keys 4 to 8; swipe on the picture for the arrows.",
-		"- Keys opens the stereo's keyboard for typing.",
+		"- Home: the apps follow your finger. Tap one to choose it and tap again to open it, tap the clock for the calendar, swipe up for recent apps.",
+		"- Lists scroll with your finger, and a tap uses a row. Tap the key bar at the bottom for keys 4 to 8.",
+		"- In other apps a swipe is an arrow key and a double tap is Enter.",
+		"- Two fingers on the picture are Back (Esc); keep them there to hold it.",
+		"- Hide takes the buttons away so the picture fills the screen; the small tab at the right edge brings them back.",
+		"- With the buttons showing: the arrows, OK (Enter), Back (Esc) and Tab (hold it to lock). Keys opens the stereo's keyboard.",
 		"",
 		"While a stereo is connected this screen doesn't dim or turn off by itself. While the Cardputer's own Wi-Fi is on it isn't on any other Wi-Fi.",
 	}

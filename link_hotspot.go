@@ -97,11 +97,17 @@ func wifiIface() string {
 	return wifiIfName
 }
 
+// hotspotMu keeps turning the Wi-Fi on and off in order (stopping, then connecting again
+// straight away, must not take the new one down).
+var hotspotMu sync.Mutex
+
 // startHotspot (re)makes the "Duo Link" profile and brings it up. Slow (up to a minute).
 func startHotspot(ssid, pass string) error {
 	if _, err := exec.LookPath("nmcli"); err != nil {
 		return errors.New("no NetworkManager (nmcli) on this system")
 	}
+	hotspotMu.Lock()
+	defer hotspotMu.Unlock()
 	setWifiRadio(true)
 	ifc := wifiIface()
 	run(8*time.Second, "nmcli", "connection", "delete", "id", hotspotConn) // an older copy
@@ -126,6 +132,8 @@ func stopHotspot() {
 	if _, err := exec.LookPath("nmcli"); err != nil {
 		return
 	}
+	hotspotMu.Lock()
+	defer hotspotMu.Unlock()
 	run(15*time.Second, "nmcli", "connection", "down", "id", hotspotConn)
 }
 

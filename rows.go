@@ -339,6 +339,6 @@ func pageTitle(a *App, title string, art []string) {
 		g.artIcon(x+6, 8, art, 13, ink) // the SVG icon, scaled down
 		x += 16
 	}
-	g.text(x, 4, title, ink, 1, false)
-	drawStatus(a, W-3, 3, ink)
+	end := drawStatus(a, W-3, 3, ink)
+	g.text(x, 4, fit(title, end-x-4, 1, false), ink, 1, false)
 }

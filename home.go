@@ -35,6 +35,7 @@ var cShadow = hex(0x18202c)
 type Home struct {
 	sel      int
 	slide    float64 // strip offset in tiles, eases to 0
+	drag     bool    // a finger holds the strip (Duo Link): it doesn't ease
 	last     time.Time
 	key      string
 	calendar bool
@@ -138,7 +139,7 @@ func (h *Home) move(a *App, d int) {
 }
 
 func (h *Home) Animating(a *App) bool {
-	if math.Abs(h.slide) > 0.02 {
+	if !h.drag && math.Abs(h.slide) > 0.02 {
 		return true
 	}
 	key := ""
@@ -165,7 +166,11 @@ func (h *Home) ease(a *App, dt float64) {
 			h.lift[key] = 0
 		}
 	}
-	k := 1 - math.Exp(-dt*12)
+	rate := 12.0
+	if a.touchHot() {
+		rate = 22 // under a finger the tiles stand up as fast as the strip moves
+	}
+	k := 1 - math.Exp(-dt*rate)
 	for id, v := range h.lift {
 		target := 0.0
 		if id == key {
@@ -197,6 +202,8 @@ func (h *Home) Key(a *App, k cp0.Key) {
 		h.showRecent(a, true)
 	case k.Name == "DOWN":
 		h.showRecent(a, false)
+	case (k.Ch == 'l' || k.Ch == 'L') && k.Ctrl == 0 && !k.Repeat: // Duo Link: connect to the car
+		a.linkGo()
 	case k.Name == "SPACE" || k.Ch == '/':
 		a.snd.Play("open")
 		a.push(&Search{})
@@ -255,9 +262,11 @@ func (h *Home) frameDT() float64 {
 
 func (h *Home) Draw(a *App) {
 	dt := h.frameDT()
-	h.slide *= math.Exp(-dt * 16)
-	if math.Abs(h.slide) < 0.02 {
-		h.slide = 0
+	if !h.drag {
+		h.slide *= math.Exp(-dt * 16)
+		if math.Abs(h.slide) < 0.02 {
+			h.slide = 0
+		}
 	}
 	h.ease(a, dt)
 	drawUpper(a, h.calendar)
@@ -374,11 +383,14 @@ func (h *Home) drawLower(a *App) {
 	if h.recent {
 		title = "Recent"
 	}
+	end := drawStatus(a, W-3, 3, ink)
 	ax := g.text(x0+5, 4, title, ink, 1, false)
 	if n > 0 {
-		g.text(ax+5, 4, fmt.Sprintf("%d/%d", h.sel+1, n), ink, 1, false)
+		count := fmt.Sprintf("%d/%d", h.sel+1, n)
+		if ax+5+textW(count, 1, false) < end-2 { // the time may need its room
+			g.text(ax+5, 4, count, ink, 1, false)
+		}
 	}
-	drawStatus(a, W-3, 3, ink)
 	e := h.cur(a)
 	if e == nil {
 		g.textC(x0+paneRW/2, 60, "No apps found", cText, 1, false)
@@ -435,11 +447,13 @@ func (h *Home) drawLower(a *App) {
 		lift float64
 	}
 	var slots []slot
-	for d := -4; d <= 4; d++ {
-		i := ((h.sel+d)%n + n) % n
-		if n < 9 && (d < -n/2 || d > (n-1)/2) {
+	near := -int(math.Round(h.slide)) // the place nearest the middle: a flick can be 5 apps away
+	for c := -4; c <= 4; c++ {
+		if n < 9 && (c < -n/2 || c > (n-1)/2) {
 			continue
 		}
+		d := near + c
+		i := ((h.sel+d)%n + n) % n
 		pos := float64(d) + h.slide
 		tx := mid + int(math.Round(pos*float64(tileW+tileG)))
 		if tx < x0-tileW || tx > W {
@@ -591,8 +605,9 @@ func drawDSBattery(g *G, x, y int, pal map[byte]RGB) {
 	}
 }
 
-// drawStatus draws Wi-Fi bars and the battery, right-aligned at rx, in ink.
-func drawStatus(a *App, rx, y int, ink RGB) {
+// drawStatus draws a note (music playing), the Wi-Fi bars, the time and the battery,
+// right-aligned at rx, in ink. It returns where it starts, so titles can stop before it.
+func drawStatus(a *App, rx, y int, ink RGB) int {
 	g := a.g
 	st := a.status.snapshot()
 	bw := len(dsBattery[0])
@@ -615,9 +630,15 @@ func drawStatus(a *App, rx, y int, ink RGB) {
 		g.textR(bx-3, y, label, ink, 1, false)
 		bx -= textW(label, 1, false) + 5
 	}
+	now := clockNow() // the time, always just left of the battery
+	clock := fmtClock(a.cfg, now.Hour(), now.Minute())
+	g.textR(bx-3, y, clock, ink, 1, false)
+	bx -= textW(clock, 1, false) + 5
 	wx := bx - 13
+	left := wx
 	if a.music.active() { // music plays in the background: a note left of the Wi-Fi bars
 		g.glyph(wx-8, y+5, artNote, 1, ink)
+		left = wx - 12
 	}
 	for i := 0; i < 4; i++ {
 		hgt := 2 + i*2
@@ -627,4 +648,5 @@ func drawStatus(a *App, rx, y int, ink RGB) {
 			g.rect(wx+i*3, y+8, 2, 1, ink)
 		}
 	}
+	return left
 }

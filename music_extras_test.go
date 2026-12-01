@@ -11,7 +11,7 @@ import (
 )
 
 func orderPlayer(n int) *musicPlayer {
-	p := &musicPlayer{notify: func(string, bool) {}, repeat: repeatAll}
+	p := &musicPlayer{notify: func(string, bool) {}, repeat: repeatAll, lib: newMusicLibrary()}
 	var tracks []string
 	for i := 0; i < n; i++ {
 		tracks = append(tracks, filepath.Join("m", string(rune('a'+i))+".mp3"))
@@ -21,6 +21,7 @@ func orderPlayer(n int) *musicPlayer {
 }
 
 func TestMusicPlayOrder(t *testing.T) {
+	t.Setenv("DSL_CONFIG", filepath.Join(t.TempDir(), "config"))
 	p := orderPlayer(6)
 	// in order, wrapping with repeat all
 	p.orderFrom(4)

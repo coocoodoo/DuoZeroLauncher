@@ -2,7 +2,8 @@ package main
 
 // Music's screens: Now playing (visualizer, song, progress), the queue and the folders. Keys,
 // as in the MP3 Player app: 4 PREV, 5 PLAY/PAUSE, 6 NEXT, 7 VISUAL (or back to Now playing),
-// 8 the queue / the folders; Tab moves between the three, Esc closes Music (the music goes on).
+// 8 the queue / the library (music_lib_view.go; the folders are in it); Tab moves between the
+// three, Esc closes Music (the music goes on).
 
 import (
 	"dslauncher/cp0"
@@ -137,14 +138,24 @@ func (a *App) musicPlayer() *musicPlayer {
 		a.music = newMusicPlayer(a.sim, func(msg string, bad bool) {
 			a.work <- func() { a.notify(msg, bad) }
 		})
+		p := a.music
+		p.lib.changed = func() {
+			p.retitle()
+			a.poke.Store(true)
+		}
 	}
 	return a.music
 }
 
-// openMusic opens Music on Now playing; the first time it plays the music folder, or shows the
-// folders if there's nothing there.
+// openMusic opens Music on Now playing, carrying on from where it was left before Duo
+// restarted. The very first time it plays the music folder, or shows the folders if there's
+// nothing there.
 func (a *App) openMusic() {
 	p := a.musicPlayer()
+	p.lib.scan(p.libraryDir())
+	if p.wasRestored() {
+		p.Resume()
+	}
 	if len(p.state().tracks) == 0 {
 		dir := p.musicDir()
 		if songs := scanMusic(dir); len(songs) > 0 {
@@ -178,8 +189,8 @@ func musicKeys(a *App, k cp0.Key, here string) bool {
 			a.replace(&MusicNow{fx: newMusicFx(), last: time.Now()})
 		}
 	case 4:
-		if here == "queue" {
-			a.replace(newMusicFiles(a, p.musicDir()))
+		if here == "queue" || here == "files" {
+			openLibrary(a)
 		} else {
 			openQueue(a)
 		}
@@ -192,7 +203,7 @@ func musicKeys(a *App, k cp0.Key, here string) bool {
 			case "now":
 				openQueue(a)
 			case "queue":
-				a.replace(newMusicFiles(a, p.musicDir()))
+				openLibrary(a)
 			default:
 				a.replace(&MusicNow{fx: newMusicFx(), last: time.Now()})
 			}
@@ -210,8 +221,8 @@ func musicKeys(a *App, k cp0.Key, here string) bool {
 func openQueue(a *App) {
 	st := a.musicPlayer().state()
 	if len(st.tracks) == 0 {
-		a.notify("No songs yet: pick a folder", true)
-		a.replace(newMusicFiles(a, a.music.musicDir()))
+		a.notify("No songs yet: pick some in the library", true)
+		openLibrary(a)
 		return
 	}
 	a.replace(&MusicQueue{sel: st.cur})
@@ -312,6 +323,10 @@ func (v *MusicNow) Key(a *App, k cp0.Key) {
 			rp = (rp + 1) % 3
 			p.SetRepeat(rp)
 			a.notify("Repeat: "+strings.ToLower(repeatNames[rp]), false)
+		case 'l', 'L':
+			if st := p.state(); st.cur < len(st.tracks) && !k.Repeat {
+				toggleFavourite(a, st.tracks[st.cur])
+			}
 		}
 	case "DOWN":
 		p.SetVol(p.state().vol - 5)
@@ -369,6 +384,10 @@ func (v *MusicNow) Draw(a *App) {
 		title = musicASCII(st.titles[st.cur])
 	}
 	win := W - 8 - tx
+	if st.cur < len(st.tracks) && p.lib.stat(st.tracks[st.cur]).Fav {
+		g.artIcon(W-12, y+8, artStar, 10, cFocus)
+		win -= 14
+	}
 	if tw := textW(title, 1, false); tw <= win {
 		g.text(tx, y+3, title, cText, 1, false)
 	} else { // a long title scrolls while it plays
@@ -540,7 +559,7 @@ func (v *MusicQueue) Key(a *App, k cp0.Key) {
 }
 
 func (v *MusicQueue) Bar(a *App) []BarItem {
-	return musicBar(a, "NOW", "FOLDERS", artMusic, artFolder)
+	return musicBar(a, "NOW", "LIBRARY", artMusic, artFolder)
 }
 
 func (v *MusicQueue) Draw(a *App) {
@@ -663,7 +682,7 @@ func (v *MusicFiles) open(a *App) {
 }
 
 func (v *MusicFiles) Bar(a *App) []BarItem {
-	return musicBar(a, "NOW", "QUEUE", artMusic, artQueue)
+	return musicBar(a, "NOW", "LIBRARY", artMusic, artFolder)
 }
 
 func (v *MusicFiles) Draw(a *App) {

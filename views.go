@@ -136,7 +136,7 @@ func (v *AppInfo) Draw(a *App) {
 	}
 	last := "never"
 	if t := a.cfg.Used[e.Key]; t > 0 {
-		last = time.Unix(t, 0).Format("Jan 2, 15:04")
+		last = time.Unix(t, 0).Format("Jan 2, " + clockLayout(a.cfg))
 	}
 	rows = append(rows, [2]string{"Last opened", last})
 	dy := y + 52
@@ -233,6 +233,7 @@ func (v *Input) Draw(a *App) {
 type Confirm struct {
 	title, msg string
 	yes        func() // nil: a message with only OK
+	no         func() // called on NO (and Esc), if set
 }
 
 func confirm(a *App, title, msg string, yes func()) {
@@ -257,6 +258,9 @@ func (v *Confirm) Key(a *App, k cp0.Key) {
 	case k.Back() || k.Slot() == 4:
 		a.snd.Play("back")
 		a.pop()
+		if v.no != nil {
+			v.no()
+		}
 	}
 }
 
@@ -323,19 +327,26 @@ func (v *Lock) Bar(a *App) []BarItem { return nil }
 
 func (v *Lock) Draw(a *App) {
 	g := a.g
-	now := time.Now()
+	now := clockNow()
 	g.dsGrid(0, barH, W, H-barH)
 	g.dsBar(0, 0, W, barH, a.theme())
 	ink := inkOn(a.theme())
-	g.text(5, 4, fit(a.cfg.Name, 150, 1, false), ink, 1, false)
-	drawStatus(a, W-3, 3, ink)
+	end := drawStatus(a, W-3, 3, ink)
+	g.text(5, 4, fit(a.cfg.Name, end-9, 1, false), ink, 1, false)
 	g.dsClock(10, 24, 96, now, a.theme())
 	hh := now.Hour()
 	if !a.cfg.Clock24 {
 		hh = (hh+11)%12 + 1
 	}
 	t := fmt.Sprintf("%02d:%02d", hh, now.Minute())
-	g.fontText(fontClock30, 120, 28, t, cText)
+	tx := g.fontText(fontClock30, 120, 28, t, cText)
+	if !a.cfg.Clock24 {
+		ampm := "AM"
+		if now.Hour() >= 12 {
+			ampm = "PM"
+		}
+		g.text(tx+3, 28+fontClock30.capHeight()-9, ampm, cText, 1, false)
+	}
 	g.text(122, 66, now.Format("Monday, January 2"), cText, 1, false)
 	msg := a.cfg.Message
 	if a.cfg.isBirthday(now) {

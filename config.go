@@ -37,10 +37,12 @@ type Config struct {
 	AlarmM     int
 	PIN        string
 	LockOnWake bool
-	LinkOn     bool // Duo Link: show the screen on a car stereo
-	LinkAudio  bool // and send it the sound
-	Saver      bool // Wi-Fi off while the screen is off, on battery (saver.go)
-	LinkWifi   bool // over the Cardputer's own Wi-Fi (a hotspot the stereo joins)
+	LinkOn     bool   // Duo Link: show the screen on a car stereo
+	LinkAudio  bool   // and send it the sound
+	Saver      bool   // Wi-Fi off while the screen is off, on battery (saver.go)
+	LinkWifi   bool   // over the Cardputer's own Wi-Fi (a hotspot the stereo joins)
+	LinkFind   bool   // offer to connect when the car's Wi-Fi is in range (link_car.go)
+	LinkCar    string // that Wi-Fi's name
 	path       string
 }
 
@@ -51,8 +53,8 @@ func defaultConfig() *Config {
 	}
 	return &Config{
 		Name: strings.ToUpper(user), Color: 10, BirthMonth: 1, BirthDay: 1, Message: "HELLO FROM MY CARDPUTER",
-		Clock24: true, Sounds: true, SoundVol: 6, Jingle: true, DimAfter: 60, OffAfter: 120,
-		Hidden: map[string]bool{}, Used: map[string]int64{}, AlarmH: 7, AlarmM: 0, LinkAudio: true, Saver: true,
+		Clock24: false, Sounds: true, SoundVol: 6, Jingle: true, DimAfter: 60, OffAfter: 120,
+		Hidden: map[string]bool{}, Used: map[string]int64{}, AlarmH: 7, AlarmM: 0, LinkAudio: true, Saver: true, LinkFind: true,
 	}
 }
 
@@ -97,8 +99,8 @@ func loadConfig() *Config {
 			c.BirthDay = n
 		case "message":
 			c.Message = v
-		case "clock24":
-			c.Clock24 = b
+		case "clock": // before 0.23.0 this was "clock24", on by default: its value says nothing
+			c.Clock24 = v == "24"
 		case "sounds":
 			c.Sounds = b
 		case "sound_vol":
@@ -149,6 +151,10 @@ func loadConfig() *Config {
 			c.Saver = b
 		case "link_wifi":
 			c.LinkWifi = b
+		case "link_find":
+			c.LinkFind = b
+		case "link_car":
+			c.LinkCar = v
 		}
 	}
 	return c
@@ -180,7 +186,7 @@ func (c *Config) Save() error {
 	lines := []string{
 		"name=" + c.Name, "color=" + strconv.Itoa(c.Color), "theme=" + uiThemeByIndex(c.Theme).ID,
 		"birth_month=" + strconv.Itoa(c.BirthMonth), "birth_day=" + strconv.Itoa(c.BirthDay),
-		"message=" + c.Message, "clock24=" + bit(c.Clock24), "sounds=" + bit(c.Sounds),
+		"message=" + c.Message, "clock=" + map[bool]string{false: "12", true: "24"}[c.Clock24], "sounds=" + bit(c.Sounds),
 		"sound_vol=" + strconv.Itoa(c.SoundVol), "jingle=" + bit(c.Jingle),
 		"dim_after=" + strconv.Itoa(c.DimAfter), "off_after=" + strconv.Itoa(c.OffAfter),
 		"sort=" + strconv.Itoa(c.Sort), "pinned=" + strings.Join(c.Pinned, ","),
@@ -188,7 +194,8 @@ func (c *Config) Save() error {
 		"last_ssh=" + c.LastSSH, "picto_addr=" + c.PictoAddr, "picto_code=" + c.PictoCode, "alarm_on=" + bit(c.AlarmOn),
 		"alarm_h=" + strconv.Itoa(c.AlarmH), "alarm_m=" + strconv.Itoa(c.AlarmM),
 		"pin=" + c.PIN, "lock_on_wake=" + bit(c.LockOnWake), "duo_link=" + bit(c.LinkOn), "link_audio=" + bit(c.LinkAudio),
-		"link_wifi=" + bit(c.LinkWifi), "saver=" + bit(c.Saver),
+		"link_wifi=" + bit(c.LinkWifi), "link_find=" + bit(c.LinkFind),
+		"link_car=" + strings.NewReplacer("\n", "", "\r", "").Replace(c.LinkCar), "saver=" + bit(c.Saver),
 	}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {
 		return err

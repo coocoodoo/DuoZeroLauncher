@@ -201,7 +201,9 @@ func musicSettingsPage(a *App) View {
 		l.Rows = []*Row{
 			{Label: "Volume", Kind: rowSlider, Num: st.vol, Min: 0, Max: 100, Step: 5, Unit: "%", Do: func(a *App, r *Row) { p.SetVol(r.Num) }},
 			{Label: "Visualizer", Kind: rowChoice, Choices: fxModes, Choice: st.mode, Do: func(a *App, r *Row) { p.SetVisual(r.Choice) }},
-			{Label: "Music folder", Value: musicASCII(tilde(p.musicDir()))},
+			{Label: "Music folder", Kind: rowLink, Value: musicASCII(tilde(p.libraryDir())), Do: func(a *App, r *Row) {
+				pickMusicDir(a, p.libraryDir(), func() { l.Refresh(a, l) })
+			}},
 		}
 		l.Rows = append(l.Rows, musicPlayRows(a, l)...)
 	}

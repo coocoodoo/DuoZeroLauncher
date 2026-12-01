@@ -38,6 +38,7 @@ type LinkSetup struct {
 // startLinkSetup turns everything on (Wi-Fi first: it takes a few seconds) and opens the steps.
 func startLinkSetup(a *App) {
 	a.cfg.LinkOn, a.cfg.LinkWifi = true, true
+	a.trip = nil // on until it's turned off
 	a.save()
 	if err := a.link.start(); err != nil {
 		alert(a, "DUO LINK", "Duo Link can't start: "+err.Error())

@@ -20,14 +20,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Draws the Cardputer's screen (or the "looking for a Cardputer" page) and the buttons beside it,
- * and turns touches into key presses: the buttons press and release Linux key codes, a tap on
- * Duo's key bar presses keys 4-8, and a swipe on the picture is an arrow key.
+ * Draws the Cardputer's screen (or the "looking for a Cardputer" page) and the buttons beside it.
+ * The buttons press and release Linux key codes, a tap on Duo's key bar presses keys 4-8, and two
+ * fingers on the picture are Esc. Other touches go to the Cardputer as they happen, so its screen
+ * follows the finger (an older Duo gets arrow keys instead). Hide takes the buttons away and the
+ * picture fills the screen; a small tab at the right edge brings them back.
  */
 final class ScreenView extends View {
     // Linux key codes, as the Cardputer's keyboard sends them
     static final int K_ESC = 1, K_TAB = 15, K_ENTER = 28, K_BACKSPACE = 14, K_UP = 103, K_DOWN = 108, K_LEFT = 105, K_RIGHT = 106;
-    static final int KEYBOARD = -1, DISCONNECT = -2; // panel buttons that aren't keys
+    static final int KEYBOARD = -1, DISCONNECT = -2, HIDE = -3; // panel buttons that aren't keys
 
     static final class Button {
         final RectF r = new RectF();
@@ -51,6 +53,9 @@ final class ScreenView extends View {
         void connectTo(Discovery.Device d);
 
         void askAddress();
+
+        /** The buttons beside the picture were shown or hidden: remember it. */
+        void buttonsShown(boolean shown);
     }
 
     private final Host host;
@@ -63,6 +68,14 @@ final class ScreenView extends View {
     private final List<Button> buttons = new ArrayList<>();
     private final SparseArray<Object> pointers = new SparseArray<>(); // pointer id -> Button, or float[] swipe start
     private int barKey = 0; // the key-bar key held down by a touch, 0 if none
+    private int finger = -1; // the pointer whose touches go to the Cardputer, -1 if none
+    private int lastX, lastY; // where it was last sent
+    private boolean escDown; // two fingers are holding Esc
+
+    private boolean showButtons = true;
+    private final RectF tab = new RectF(); // brings the buttons back
+    private final RectF tabTouch = new RectF(); // the larger area that counts as touching it
+    private final RectF buttonsRect = new RectF(); // the switch on the page shown while not connected
 
     // the page shown while not connected
     String title = "Duo Link";
@@ -86,7 +99,18 @@ final class ScreenView extends View {
         buttons.add(new Button("Back", K_ESC));
         buttons.add(new Button("Tab", K_TAB));
         buttons.add(new Button("Keys", KEYBOARD));
+        buttons.add(new Button("Hide", HIDE));
         buttons.add(new Button("Leave", DISCONNECT));
+    }
+
+    void setButtons(boolean shown) {
+        showButtons = shown;
+        invalidate();
+    }
+
+    private void changeButtons(boolean shown) {
+        setButtons(shown);
+        host.buttonsShown(shown);
     }
 
     private boolean connected() {
@@ -109,14 +133,33 @@ final class ScreenView extends View {
 
     void dropPicture() {
         bmp = null;
+        pointers.clear();
+        finger = -1;
+        barKey = 0;
+        escDown = false;
+        for (Button b : buttons) b.down = false;
         postInvalidate();
+    }
+
+    private void layoutFull(int vw, int vh) {
+        // the picture alone, as big as the screen allows
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        float s = Math.min(vw / (float) w, vh / (float) h);
+        float dw = w * s, dh = h * s;
+        dst.set((vw - dw) / 2, (vh - dh) / 2, (vw + dw) / 2, (vh + dh) / 2);
+        src.set(0, 0, w, h);
+        paint.setFilterBitmap(s != Math.floor(s));
+        // the tab sits at the edge, above the key bar
+        float tw = 14 * dp, th = 64 * dp, cy = vh * 0.45f;
+        tab.set(vw - tw, cy - th / 2, vw + 8 * dp, cy + th / 2);
+        tabTouch.set(vw - 30 * dp, cy - th / 2 - 8 * dp, vw, cy + th / 2 + 8 * dp);
     }
 
     private void layoutPanel(int vw, int vh) {
         float pw = Math.max(150 * dp, vw * 0.17f);
         float px0 = vw - pw;
         float pad = 6 * dp;
-        float cell = Math.min((pw - 2 * pad) / 3, (vh - 2 * pad) / 6.6f);
+        float cell = Math.min((pw - 2 * pad) / 3, (vh - 2 * pad) / 7.4f);
         float x0 = px0 + (pw - 3 * cell) / 2, y0 = pad;
         // d-pad
         set(0, x0 + cell, y0, cell);
@@ -126,8 +169,8 @@ final class ScreenView extends View {
         set(4, x0 + cell, y0 + 2 * cell, cell);
         // wide buttons
         float y = y0 + 3 * cell + pad * 2;
-        for (int i = 5; i < 9; i++) {
-            float bh = i == 8 ? cell * 0.7f : cell;
+        for (int i = 5; i < 10; i++) {
+            float bh = i >= 8 ? cell * 0.7f : cell;
             buttons.get(i).r.set(x0 + 2, y + 2, x0 + 3 * cell - 2, y + bh - 2);
             y += bh;
         }
@@ -154,17 +197,36 @@ final class ScreenView extends View {
             drawSearch(c, vw, vh);
             return;
         }
+        if (!showButtons) {
+            layoutFull(vw, vh);
+            c.drawBitmap(bmp, src, dst, paint);
+            drawTab(c);
+            return;
+        }
         layoutPanel(vw, vh);
         c.drawBitmap(bmp, src, dst, paint);
         text.setTextAlign(Paint.Align.CENTER);
         for (Button b : buttons) {
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(b.down ? 0xfffbd300 : (b.code == DISCONNECT ? 0xff2a3038 : 0xff3a4450));
+            p.setColor(b.down ? 0xfffbd300 : (b.code == DISCONNECT || b.code == HIDE ? 0xff2a3038 : 0xff3a4450));
             c.drawRoundRect(b.r, 8 * dp, 8 * dp, p);
             text.setColor(b.down ? 0xff101418 : 0xffffffff);
             text.setTextSize(Math.min(b.r.height() * 0.38f, 22 * dp));
             c.drawText(b.label, b.r.centerX(), b.r.centerY() + text.getTextSize() * 0.36f, text);
         }
+    }
+
+    /** A faint tab with an arrow: easy to find, but it doesn't hide the picture behind it. */
+    private void drawTab(Canvas c) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0x66101418);
+        c.drawRoundRect(tab, 8 * dp, 8 * dp, p);
+        p.setColor(0xccffffff);
+        p.setStrokeWidth(2 * dp);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        float x = tab.left + 5 * dp, y = tab.centerY(), d = 5 * dp;
+        c.drawLine(x, y, x + d, y - d, p);
+        c.drawLine(x, y, x + d, y + d, p);
     }
 
     private void drawSearch(Canvas c, int vw, int vh) {
@@ -192,11 +254,15 @@ final class ScreenView extends View {
             deviceRects.add(r);
             y += 62 * dp;
         }
-        addressRect.set(x, vh - 70 * dp, x + 260 * dp, vh - 22 * dp);
+        addressRect.set(x, vh - 70 * dp, x + 190 * dp, vh - 22 * dp);
         p.setColor(0xff2a3038);
         c.drawRoundRect(addressRect, 8 * dp, 8 * dp, p);
         text.setTextSize(17 * dp);
         c.drawText("Type an address", addressRect.left + 16 * dp, addressRect.centerY() + 6 * dp, text);
+        buttonsRect.set(addressRect.right + 12 * dp, addressRect.top, addressRect.right + 242 * dp, addressRect.bottom);
+        c.drawRoundRect(buttonsRect, 8 * dp, 8 * dp, p);
+        c.drawText("Side buttons: " + (showButtons ? "Shown" : "Hidden"), buttonsRect.left + 16 * dp,
+                buttonsRect.centerY() + 6 * dp, text);
     }
 
     @Override
@@ -213,6 +279,7 @@ final class ScreenView extends View {
                     }
                 }
                 if (addressRect.contains(x, y)) host.askAddress();
+                else if (buttonsRect.contains(x, y)) changeButtons(!showButtons);
             }
             return true;
         }
@@ -222,8 +289,12 @@ final class ScreenView extends View {
             case MotionEvent.ACTION_POINTER_DOWN: {
                 int id = e.getPointerId(idx);
                 float x = e.getX(idx), y = e.getY(idx);
+                if (!showButtons && tabTouch.contains(x, y)) {
+                    pointers.put(id, "tab");
+                    return true;
+                }
                 for (Button b : buttons) {
-                    if (b.r.contains(x, y)) {
+                    if (showButtons && b.r.contains(x, y)) {
                         pointers.put(id, b);
                         b.down = true;
                         if (b.code > 0) cl.sendKey(b.code, true);
@@ -240,10 +311,31 @@ final class ScreenView extends View {
                         cl.sendKey(barKey, true);
                         pointers.put(id, "bar");
                         performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                    } else if (finger >= 0 || escDown || (!cl.touch && swiping())) { // a second finger: Esc
+                        if (finger >= 0) cl.sendTouch(LinkClient.CANCEL, 0, 0);
+                        finger = -1;
+                        dropSwipes();
+                        if (!escDown) {
+                            escDown = true;
+                            cl.sendKey(K_ESC, true);
+                            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                        }
+                        pointers.put(id, "esc");
+                    } else if (cl.touch) {
+                        finger = id;
+                        lastX = (int) bx;
+                        lastY = (int) by;
+                        pointers.put(id, "finger");
+                        cl.sendTouch(LinkClient.DOWN, lastX, lastY);
                     } else {
                         pointers.put(id, new float[] {x, y});
                     }
                 }
+                return true;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                int i = finger < 0 ? -1 : e.findPointerIndex(finger);
+                if (i >= 0) sendFinger(cl, LinkClient.MOVE, e.getX(i), e.getY(i));
                 return true;
             }
             case MotionEvent.ACTION_UP:
@@ -264,6 +356,32 @@ final class ScreenView extends View {
         return true;
     }
 
+    private boolean swiping() {
+        for (int i = 0; i < pointers.size(); i++) {
+            if (pointers.valueAt(i) instanceof float[]) return true;
+        }
+        return false;
+    }
+
+    /** A finger that turned into part of a two-finger touch does nothing when it lifts. */
+    private void dropSwipes() {
+        for (int i = 0; i < pointers.size(); i++) {
+            Object o = pointers.valueAt(i);
+            if (o instanceof float[] || "finger".equals(o)) pointers.setValueAt(i, "none");
+        }
+    }
+
+    /** Sends where the finger is, in the Cardputer's pixels, when that changed. */
+    private void sendFinger(LinkClient cl, int action, float x, float y) {
+        int w = cl.w, h = cl.h;
+        int bx = Math.max(0, Math.min(w - 1, (int) ((x - dst.left) / dst.width() * w)));
+        int by = Math.max(0, Math.min(h - 1, (int) ((y - dst.top) / dst.height() * h)));
+        if (action == LinkClient.MOVE && bx == lastX && by == lastY) return;
+        lastX = bx;
+        lastY = by;
+        cl.sendTouch(action, bx, by);
+    }
+
     private void release(LinkClient cl, Object o, MotionEvent e, int idx) {
         if (o instanceof Button) {
             Button b = (Button) o;
@@ -271,16 +389,27 @@ final class ScreenView extends View {
             if (b.code > 0) cl.sendKey(b.code, false);
             else if (b.code == KEYBOARD && idx >= 0) host.toggleKeyboard();
             else if (b.code == DISCONNECT && idx >= 0) host.disconnect();
+            else if (b.code == HIDE && idx >= 0) changeButtons(false);
             invalidate();
+        } else if ("tab".equals(o)) {
+            if (idx >= 0) changeButtons(true);
+        } else if ("esc".equals(o)) {
+            if (escDown) cl.sendKey(K_ESC, false);
+            escDown = false;
+        } else if ("finger".equals(o)) {
+            finger = -1;
+            if (idx >= 0) sendFinger(cl, LinkClient.UP, e.getX(idx), e.getY(idx));
+            else cl.sendTouch(LinkClient.CANCEL, 0, 0);
         } else if ("bar".equals(o)) {
             if (barKey != 0) cl.sendKey(barKey, false);
             barKey = 0;
-        } else if (o instanceof float[] && idx >= 0) { // a swipe is an arrow key
+        } else if (o instanceof float[] && idx >= 0) { // Duo before 0.23: a swipe is an arrow key,
+            // sideways the opposite way, so the apps follow the finger
             float[] s = (float[]) o;
             float dx = e.getX(idx) - s[0], dy = e.getY(idx) - s[1];
             float min = 40 * dp;
             int code = 0;
-            if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > min) code = dx > 0 ? K_RIGHT : K_LEFT;
+            if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > min) code = dx > 0 ? K_LEFT : K_RIGHT;
             else if (Math.abs(dy) > min) code = dy > 0 ? K_DOWN : K_UP;
             if (code != 0) {
                 cl.sendKey(code, true);

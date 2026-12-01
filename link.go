@@ -8,7 +8,8 @@ package main
 //	The stereo opens with "DLK1", then both sides send messages [type u8][length u32][payload].
 //	stereo:    HELLO {"name","token","v"} | PAIR {"code"} | KEY [code u16][down u8] | TEXT utf-8
 //	           | PING | ACK [seq u32]
-//	Cardputer: WELCOME {"name","w","h","token"} | NEEDPAIR {"name","left"} | WRONGCODE {"name","left"}
+//	           | TOUCH [action u8][x u16][y u16], 0 down, 1 move, 2 up, 3 cancel, in screen pixels
+//	Cardputer: WELCOME {"name","w","h","token","touch"} | NEEDPAIR {"name","left"} | WRONGCODE {"name","left"}
 //	           | DENIED {"reason"} | FRAME [seq u32] zlib(tiles) | PONG
 //	tiles:     repeated [x u16][y u16][w u16][h u16] then w*h RGB565 pixels, little-endian
 //
@@ -57,7 +58,9 @@ const (
 	linkTries        = 5
 	linkPairTime     = 2 * time.Minute
 	linkFrameEvery   = 40 * time.Millisecond // up to 25 frames a second
-	linkInFlight     = 2                     // frames sent but not yet acknowledged
+	linkFrameHot     = 16 * time.Millisecond // up to 60 while the stereo is being touched
+	linkHotFor       = 1500 * time.Millisecond
+	linkInFlight     = 2 // frames sent but not yet acknowledged (one more while hot)
 	linkTileW        = 32
 	linkTileH        = 10
 	linkKeepAlive    = 3 * time.Second // a PONG at least this often, so the stereo knows the link is up
@@ -70,6 +73,7 @@ const (
 	lkText
 	lkPing
 	lkAck
+	lkTouch // only sent when WELCOME says "touch" (link_touch.go)
 )
 
 const (
@@ -90,6 +94,7 @@ type linkHooks struct {
 	pair    func(stereo, code string, cancel func()) // show the pairing code
 	paired  func()                                   // pairing over (either way): hide the code
 	changed func()                                   // a stereo connected or left
+	touch   func(act, x, y int)                      // a finger on the picture (nil: not supported)
 	audio   func() bool                              // send the Cardputer's sound to stereos that ask
 }
 
@@ -360,6 +365,14 @@ type linkConn struct {
 	held   map[int]bool
 	code   string // pairing code while pairing
 	tries  int
+
+	hot      atomic.Int64 // when the stereo was last touched or a key pressed (Unix ms)
+	touching bool         // a finger is down (the reading goroutine only)
+}
+
+// isHot: frames go out faster just after a touch or a key, so the picture keeps up.
+func (lc *linkConn) isHot() bool {
+	return time.Now().UnixMilli()-lc.hot.Load() < linkHotFor.Milliseconds()
 }
 
 func (lc *linkConn) close() {
@@ -465,6 +478,9 @@ func (s *linkServer) serve(c net.Conn) {
 	}
 	defer func() {
 		lc.releaseAll()
+		if lc.touching { // it went away with a finger down
+			s.h.touch(touchCancel, 0, 0)
+		}
 		s.mu.Lock()
 		if s.client == lc {
 			s.client = nil
@@ -472,7 +488,7 @@ func (s *linkServer) serve(c net.Conn) {
 		s.mu.Unlock()
 		s.h.changed()
 	}()
-	welcome := map[string]any{"name": s.h.name(), "w": W, "h": H, "id": s.store.ID}
+	welcome := map[string]any{"name": s.h.name(), "w": W, "h": H, "id": s.store.ID, "touch": s.h.touch != nil}
 	if token != hello.Token {
 		welcome["token"] = token // new: the stereo keeps it for next time
 	}
@@ -493,7 +509,14 @@ func (s *linkServer) serve(c net.Conn) {
 		switch typ {
 		case lkKey:
 			if len(p) == 3 {
+				lc.hot.Store(time.Now().UnixMilli())
 				lc.key(int(binary.BigEndian.Uint16(p)), p[2] != 0)
+			}
+		case lkTouch:
+			if len(p) == 5 && p[0] <= touchCancel && s.h.touch != nil {
+				lc.hot.Store(time.Now().UnixMilli())
+				lc.touching = p[0] == touchDown || p[0] == touchMove
+				s.h.touch(int(p[0]), min(int(binary.BigEndian.Uint16(p[1:])), W-1), min(int(binary.BigEndian.Uint16(p[3:])), H-1))
 			}
 		case lkText:
 			lc.text(string(p))
@@ -704,6 +727,7 @@ func (lc *linkConn) stream() {
 	zw, _ := zlib.NewWriterLevel(&buf, zlib.BestSpeed)
 	t := time.NewTicker(linkFrameEvery)
 	defer t.Stop()
+	every := linkFrameEvery
 	lastSent := time.Now()
 	for {
 		select {
@@ -716,7 +740,15 @@ func (lc *linkConn) stream() {
 			continue
 		case <-t.C:
 		}
-		if seq-acked >= linkInFlight {
+		want, flight := linkFrameEvery, uint32(linkInFlight)
+		if lc.isHot() {
+			want, flight = linkFrameHot, linkInFlight+1
+		}
+		if want != every {
+			every = want
+			t.Reset(every)
+		}
+		if seq-acked >= flight {
 			continue // the stereo is behind: skip this frame
 		}
 		if lc.s.h.capture(cur) != nil {

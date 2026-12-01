@@ -64,6 +64,11 @@ type musicPlayer struct {
 	repeat   int   // repeatOff, repeatAll, repeatOne
 	order    []int // the play order (shuffled, or 0..n-1)
 	opos     int   // where cur is in order
+	lib      *musicLibrary
+	libDir   string // the library's folder, if one was chosen
+	posSaved string // what music-pos holds
+	counted  bool   // this song already counted as played
+	restored bool   // the queue is the last one, not played yet since Duo started
 
 	paused atomic.Bool
 	played atomic.Int64 // bytes played of the current decode
@@ -78,7 +83,8 @@ type musicPlayer struct {
 func musicConfPath() string { return filepath.Join(filepath.Dir(configPath()), "music") }
 
 func newMusicPlayer(silent bool, notify func(string, bool)) *musicPlayer {
-	p := &musicPlayer{vol: 80, silent: silent, notify: notify, repeat: repeatAll}
+	p := &musicPlayer{vol: 80, silent: silent, notify: notify, repeat: repeatAll, lib: newMusicLibrary()}
+	p.lib.changed = p.retitle
 	if b, err := os.ReadFile(musicConfPath()); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
 			k, v, _ := strings.Cut(l, "=")
@@ -90,6 +96,8 @@ func newMusicPlayer(silent bool, notify func(string, bool)) *musicPlayer {
 				p.vmode = max(0, n) % len(fxModes)
 			case "dir":
 				p.dir = strings.TrimSpace(v)
+			case "lib":
+				p.libDir = strings.TrimSpace(v)
 			case "shuffle":
 				p.shuffle = n == 1
 			case "repeat":
@@ -98,6 +106,10 @@ func newMusicPlayer(silent bool, notify func(string, bool)) *musicPlayer {
 		}
 	}
 	p.volAt.Store(int32(p.vol))
+	p.restore()
+	if !silent {
+		go p.keepPlace()
+	}
 	return p
 }
 
@@ -106,7 +118,7 @@ func (p *musicPlayer) saveLocked() {
 	if p.shuffle {
 		sh = 1
 	}
-	writeFileAtomic(musicConfPath(), fmt.Sprintf("vol=%d\nvis=%d\ndir=%s\nshuffle=%d\nrepeat=%d\n", p.vol, p.vmode, p.dir, sh, p.repeat), 0o644)
+	writeFileAtomic(musicConfPath(), fmt.Sprintf("vol=%d\nvis=%d\ndir=%s\nlib=%s\nshuffle=%d\nrepeat=%d\n", p.vol, p.vmode, p.dir, p.libDir, sh, p.repeat), 0o644)
 }
 
 // musicDir is where Music starts looking: the folder last played, else ~/Music, else home.
@@ -121,6 +133,29 @@ func (p *musicPlayer) musicDir() string {
 		return m
 	}
 	return homeDir()
+}
+
+// libraryDir is the folder the library covers: the one chosen, else ~/Music if it has songs,
+// else where Music starts looking.
+func (p *musicPlayer) libraryDir() string {
+	p.mu.Lock()
+	d := p.libDir
+	p.mu.Unlock()
+	if d != "" { // (even if it's missing: an SD card may come back)
+		return d
+	}
+	if m := filepath.Join(homeDir(), "Music"); len(walkMusic(m, 1)) > 0 {
+		return m
+	}
+	return p.musicDir()
+}
+
+// SetLibraryDir chooses the library's folder.
+func (p *musicPlayer) SetLibraryDir(dir string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.libDir = dir
+	p.saveLocked()
 }
 
 // ---- reading state (any goroutine) ----
@@ -177,11 +212,28 @@ func (p *musicPlayer) vis() ([fxNB]float32, [fxScopeW]float32) {
 
 func (p *musicPlayer) setTracks(paths []string) {
 	p.tracks = paths
-	p.titles = make([]string, len(paths))
-	for i, t := range paths {
-		p.titles[i] = strings.TrimSuffix(filepath.Base(t), filepath.Ext(t))
-	}
+	p.titlesLocked()
 	p.order = nil
+}
+
+// titlesLocked names the queue's songs by their tags, or their files until those are read. A
+// new slice each time: state() hands out the old one.
+func (p *musicPlayer) titlesLocked() {
+	titles := make([]string, len(p.tracks))
+	for i, t := range p.tracks {
+		titles[i] = (&musicSong{Path: t}).name()
+		if s := p.lib.song(t); s != nil {
+			titles[i] = s.name()
+		}
+	}
+	p.titles = titles
+}
+
+// retitle: the library read more tags.
+func (p *musicPlayer) retitle() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.titlesLocked()
 }
 
 // killLocked stops the decode; it waits for it to end, so call it without holding up a
@@ -203,6 +255,7 @@ func (p *musicPlayer) playLocked(idx int, from float64, fresh bool) {
 	if len(p.tracks) == 0 {
 		return
 	}
+	p.restored = false
 	p.killLocked()
 	p.cur = (idx%len(p.tracks) + len(p.tracks)) % len(p.tracks)
 	p.start = from
@@ -221,6 +274,8 @@ func (p *musicPlayer) playLocked(idx int, from float64, fresh bool) {
 		p.changed = time.Now()
 		p.gen++
 		p.meta = musicMeta{}
+		p.counted = false
+		p.savePosLocked()
 		go p.loadMeta(path, p.gen)
 	}
 	stop, done := make(chan struct{}), make(chan struct{})
@@ -250,18 +305,32 @@ func (p *musicPlayer) Play(idx int) {
 	p.fails = 0
 	p.orderFrom(idx)
 	p.playLocked(idx, 0, true)
+	p.saveQueueLocked()
+}
+
+// PlaySongs replaces the queue with songs from the library and plays song idx.
+func (p *musicPlayer) PlaySongs(paths []string, idx int, shuffle bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.shuffle = shuffle
+	p.playNewLocked(paths, idx)
+}
+
+func (p *musicPlayer) playNewLocked(paths []string, idx int) {
+	p.setTracks(paths)
+	p.saveLocked()
+	p.fails = 0
+	p.orderFrom(idx)
+	p.playLocked(idx, 0, true)
+	p.saveQueueLocked()
 }
 
 // PlayList replaces the queue and plays song idx; dir is remembered as the music folder.
 func (p *musicPlayer) PlayList(paths []string, idx int, dir string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.setTracks(paths)
 	p.dir = dir
-	p.saveLocked()
-	p.fails = 0
-	p.orderFrom(idx)
-	p.playLocked(idx, 0, true)
+	p.playNewLocked(paths, idx)
 }
 
 // Toggle pauses or plays (and starts the song again after it was stopped).
@@ -279,6 +348,7 @@ func (p *musicPlayer) Toggle() {
 	p.paused.Store(now)
 	if now {
 		p.pausedAt = time.Now()
+		p.savePosLocked()
 	} else {
 		p.pausedAt = time.Time{}
 	}
@@ -360,7 +430,10 @@ func (p *musicPlayer) Stop() {
 	if p.seekAt != nil {
 		p.seekAt.Stop()
 		p.seekAt = nil
+		p.start = p.seekTo
+		p.played.Store(0)
 	}
+	p.savePosLocked()
 	p.killLocked()
 }
 
@@ -374,6 +447,7 @@ func (p *musicPlayer) ended(done chan struct{}, heard bool, err error) {
 	p.stop, p.done = nil, nil
 	if heard {
 		p.fails = 0
+		p.countLocked() // (a short one, over before it counted)
 	} else {
 		p.fails++
 	}
@@ -385,11 +459,15 @@ func (p *musicPlayer) ended(done chan struct{}, heard bool, err error) {
 		p.notify("Music: skipped a file that won't play", true)
 	}
 	if p.repeat == repeatOne && heard {
+		p.counted = false
 		p.playLocked(p.cur, 0, false)
 		return
 	}
 	next, ok := p.autoNext()
 	if !ok {
+		p.start = 0 // PLAY, or the next time Music opens, starts it again
+		p.played.Store(0)
+		p.savePosLocked()
 		p.notify("Music: that was the last song (repeat is off)", false)
 		return
 	}

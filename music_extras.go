@@ -112,6 +112,9 @@ func (p *musicPlayer) SetShuffle(on bool) {
 	p.shuffle = on
 	p.orderFrom(p.cur)
 	p.saveLocked()
+	if len(p.tracks) > 0 {
+		p.saveQueueLocked()
+	}
 }
 
 // SetRepeat picks repeatOff, repeatAll or repeatOne.

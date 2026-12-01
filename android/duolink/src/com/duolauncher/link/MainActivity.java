@@ -46,6 +46,7 @@ public final class MainActivity extends Activity implements ScreenView.Host, Lin
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs = getSharedPreferences("duolink", Context.MODE_PRIVATE);
         view = new ScreenView(this, this);
+        view.setButtons(prefs.getBoolean("buttons", true));
         setContentView(view);
         immersive();
         discovery = new Discovery(this, this);
@@ -169,6 +170,11 @@ public final class MainActivity extends Activity implements ScreenView.Host, Lin
         LinkClient c = new LinkClient(getApplicationContext(), d.host, d.port, d.id, token, me, this);
         client = c;
         c.start();
+    }
+
+    @Override
+    public void buttonsShown(boolean shown) {
+        prefs.edit().putBoolean("buttons", shown).apply();
     }
 
     @Override
