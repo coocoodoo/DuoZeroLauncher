@@ -104,14 +104,14 @@ func TestHostnameListed(t *testing.T) {
 	old := hostsFile
 	t.Cleanup(func() { hostsFile = old })
 	hostsFile = filepath.Join(t.TempDir(), "hosts")
-	os.WriteFile(hostsFile, []byte("127.0.0.1\tlocalhost\n# 127.0.1.1 chris\n127.0.1.1\t\tcardputerzero\n"), 0o644)
-	if hostnameListed("chris") {
+	os.WriteFile(hostsFile, []byte("127.0.0.1\tlocalhost\n# 127.0.1.1 pocket\n127.0.1.1\t\tcardputerzero\n"), 0o644)
+	if hostnameListed("pocket") {
 		t.Error("a commented-out name counts as missing")
 	}
 	if !hostnameListed("CardputerZero") || !hostnameListed("localhost") {
 		t.Error("listed names not found")
 	}
-	for name, ok := range map[string]bool{"chris": true, "my-cardputer2": true, "-x": false, "a b": false, "x.y": false, "": false} {
+	for name, ok := range map[string]bool{"pocket": true, "my-cardputer2": true, "-x": false, "a b": false, "x.y": false, "": false} {
 		if hostRE.MatchString(name) != ok {
 			t.Errorf("hostRE(%q) != %v", name, ok)
 		}

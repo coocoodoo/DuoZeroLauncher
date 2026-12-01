@@ -3,6 +3,11 @@
 What's new in each version of Duo Launcher, newest first. Duo shows this on the Cardputer: before
 you install an update, once after it, and any time in Settings > Updates > What's new.
 
+## 0.26.0 - 2026-11-30
+
+- Duo Link: new Wi-Fi names no longer include your Cardputer's name, because people nearby can see them.
+- Duo Link: change your Wi-Fi name in Settings > Duo Link > Wi-Fi name. An existing name stays until you change it. After that, your stereo has to join the Wi-Fi again, but it stays paired.
+
 ## 0.25.0 - 2026-11-30
 
 - Music: genres are sorted much better. Different spellings are combined, and YouTube categories like "People & Blogs" no longer count as genres.

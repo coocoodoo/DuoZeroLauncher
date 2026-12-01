@@ -33,7 +33,7 @@ func (s *linkServer) hotspotCreds() (ssid, pass string) {
 		s.store = loadLinkStore()
 	}
 	if s.store.SSID == "" || len(s.store.Pass) < 8 {
-		s.store.SSID = hotspotSSID(s.h.name())
+		s.store.SSID = newSSID()
 		s.store.Pass = randDigits(8)
 		s.store.save()
 	}
@@ -51,22 +51,41 @@ func (s *linkServer) newHotspotPassword() {
 	s.mu.Unlock()
 }
 
-// hotspotSSID: "DuoLink-<name>", letters, digits and dashes only, at most 32 bytes.
-func hotspotSSID(name string) string {
-	var b strings.Builder
+// newSSID is a name that says nothing about its owner. It used to have the Cardputer's own name
+// in it, which is often a person's, and a Wi-Fi name is shown to everyone nearby. Names already
+// made stay until they're changed (Settings > Duo Link > Wi-Fi name).
+func newSSID() string { return "DuoLink-" + randDigits(4) }
+
+// checkSSID says what's wrong with a Wi-Fi name, or nil. 32 bytes is Wi-Fi's limit; plain
+// characters only, because some stereos can't show or join anything else.
+func checkSSID(name string) error {
+	if name == "" || len(name) > 32 {
+		return errors.New("Use 1 to 32 characters")
+	}
 	for _, r := range name {
-		if r < 128 && (r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
-			b.WriteRune(r)
+		if r < ' ' || r > '~' {
+			return errors.New("Use plain letters, digits and signs")
 		}
 	}
-	n := b.String()
-	if len(n) > 24 {
-		n = n[:24]
+	return nil
+}
+
+// setHotspotName changes the network's name; "" makes a neutral one. The password stays.
+func (s *linkServer) setHotspotName(name string) error {
+	if name = strings.TrimSpace(name); name == "" {
+		name = newSSID()
 	}
-	if n == "" {
-		return "DuoLink"
+	if err := checkSSID(name); err != nil {
+		return err
 	}
-	return "DuoLink-" + n
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.store == nil {
+		s.store = loadLinkStore()
+	}
+	s.store.SSID = name
+	s.store.save()
+	return nil
 }
 
 // randDigits: digits only, easy to type on a car stereo's keyboard (WPA2 wants 8 or more).

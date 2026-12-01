@@ -120,7 +120,8 @@ keyboard for typing. It shows apps Duo starts, too.
 Easiest: Settings > Duo Link > **Set up a stereo**. The Cardputer makes its own Wi-Fi and walks
 you through the stereo's side, moving on by itself as each step is done:
 
-1. On the stereo, join the Wi-Fi the Cardputer shows (`DuoLink-<name>`, an 8-digit password).
+1. On the stereo, join the Wi-Fi the Cardputer shows (`DuoLink-` and four digits, with an 8-digit
+   password). People nearby can see the name; Settings > Duo Link > Wi-Fi name changes it.
    If Android says it has no internet, stay connected.
 2. In the stereo's browser type `10.42.0.1:47140` and install the Duo Link app from there.
 3. Open Duo Link on the stereo; it finds the Cardputer. Type the code the Cardputer shows.

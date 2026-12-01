@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -405,15 +406,16 @@ func TestDuoLinkRefusesUSB(t *testing.T) {
 }
 
 func TestHotspotCreds(t *testing.T) {
-	for in, want := range map[string]string{"zero": "DuoLink-zero", "My Zero!": "DuoLink-MyZero", "": "DuoLink",
-		"ééé": "DuoLink", "a-very-long-cardputer-name-indeed": "DuoLink-a-very-long-cardputer-na"} {
-		if got := hotspotSSID(in); got != want || len(got) > 32 {
-			t.Errorf("hotspotSSID(%q) = %q, want %q", in, got, want)
+	for name, ok := range map[string]bool{"DuoLink-4821": true, "My Car's Wi-Fi!": true, strings.Repeat("x", 32): true,
+		strings.Repeat("x", 33): false, "": false, "caf\u00e9": false, "a\nb": false} {
+		if got := checkSSID(name) == nil; got != ok {
+			t.Errorf("checkSSID(%q): %v, want %v", name, got, ok)
 		}
 	}
 	s, _ := newTestLink(t)
 	ssid, pass := s.hotspotCreds()
-	if ssid != "DuoLink-zero" || len(pass) != 8 || strings.Trim(pass, "0123456789") != "" {
+	// the name says nothing about its owner: not even the Cardputer's own name ("zero" here)
+	if !regexp.MustCompile(`^DuoLink-[0-9]{4}$`).MatchString(ssid) || len(pass) != 8 || strings.Trim(pass, "0123456789") != "" {
 		t.Fatalf("creds %q %q", ssid, pass)
 	}
 	if st := loadLinkStore(); st.SSID != ssid || st.Pass != pass {
@@ -437,7 +439,7 @@ func TestDuoLinkSetupScreens(t *testing.T) {
 	a.link.addr, a.link.announce = "127.0.0.1:0", false
 	a.link.start()
 	t.Cleanup(a.link.shutdown)
-	v := newLinkSetup(a, "DuoLink-zero", "48213907")
+	v := newLinkSetup(a, "DuoLink-4821", "48213907")
 	a.push(v)
 	a.draw()
 	a.saveShot("link-setup-1")
@@ -513,5 +515,76 @@ func waitNoPairing(s *linkServer) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Changing the Wi-Fi name: checked, confirmed and kept. The password and pairing don't change,
+// and a name made before 0.26.0 (with the Cardputer's name in it) stays until it's changed.
+func TestRenameLinkWifi(t *testing.T) {
+	a, _ := carApp(t)
+	a.link.store = loadLinkStore()
+	a.link.store.SSID, a.link.store.Pass = "DuoLink-myname", "12345678"
+	a.link.store.Stereos = []linkStereo{{Name: "Radio", Hash: "h"}}
+	a.link.store.save()
+	id := a.link.store.ID
+	l := linkPage(a).(*RowList)
+	a.push(l)
+	rename := func(text string) {
+		t.Helper()
+		for i, r := range l.Rows {
+			if r.Label == "Wi-Fi name" {
+				l.Sel = i
+			}
+		}
+		touchShot(t, a, "wifi-name-row")
+		l.Key(a, cp0.Key{Name: "ENTER"})
+		in, ok := a.top().(*Input)
+		if !ok {
+			t.Fatalf("no box to type in: %T", a.top())
+		}
+		touchShot(t, a, "wifi-name-type")
+		in.text = []rune(text)
+		in.Key(a, cp0.Key{Name: "ENTER"})
+	}
+	now := func() string { s, _ := a.link.hotspotCreds(); return s }
+
+	if now() != "DuoLink-myname" {
+		t.Fatalf("an existing name changed by itself: %s", now())
+	}
+	rename("DuoLink-myname") // the same
+	if a.top() != View(l) {
+		t.Errorf("the same name asked: %T", a.top())
+	}
+	rename("caf\u00e9")
+	if a.top() != View(l) || now() != "DuoLink-myname" {
+		t.Errorf("a bad name: %T, %s", a.top(), now())
+	}
+	rename("Car Screen")
+	touchShot(t, a, "wifi-name-ask")
+	tapKey(a, 8)
+	if now() != "DuoLink-myname" {
+		t.Error("NO changed it")
+	}
+	rename("Car Screen")
+	tapKey(a, 4)
+	if a.top() != View(l) || now() != "Car Screen" {
+		t.Fatalf("YES: %T, %s", a.top(), now())
+	}
+	rename("")
+	tapKey(a, 4)
+	if !regexp.MustCompile(`^DuoLink-[0-9]{4}$`).MatchString(now()) {
+		t.Errorf("empty should make a neutral name: %s", now())
+	}
+	a.linkStarting.Store(true) // its Wi-Fi is turning on: not now
+	before := now()
+	rename("Another")
+	tapKey(a, 4)
+	a.linkStarting.Store(false)
+	if now() != before {
+		t.Error("changed while the Wi-Fi was turning on")
+	}
+	s := loadLinkStore()
+	if s.SSID != before || s.Pass != "12345678" || s.ID != id || len(s.Stereos) != 1 {
+		t.Errorf("kept: %+v", s)
 	}
 }

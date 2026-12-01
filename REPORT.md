@@ -1,6 +1,6 @@
 # Duo Launcher on the Cardputer: status report
 
-Date: 2026-11-25. Device: CardputerZero-307a74b9 (Debian 13 aarch64, 414 MB RAM, 320x170 LCD).
+Date: 2026-11-25. Device: CardputerZero (Debian 13 aarch64, 414 MB RAM, 320x170 LCD).
 
 ## Current state (checked on the device)
 

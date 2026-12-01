@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -295,7 +296,7 @@ func linkPage(a *App) View {
 		}
 		if a.cfg.LinkWifi {
 			l.Rows = append(l.Rows,
-				&Row{Label: "Wi-Fi name", Value: ssid},
+				&Row{Label: "Wi-Fi name", Kind: rowLink, Value: ssid, Do: func(a *App, r *Row) { renameLinkWifi(a, l) }},
 				&Row{Label: "Wi-Fi password", Value: pass})
 		}
 		l.Rows = append(l.Rows,
@@ -331,6 +332,46 @@ func linkPage(a *App) View {
 	}
 	l.Refresh(a, l)
 	return l
+}
+
+// renameLinkWifi changes the name of the Cardputer's own Wi-Fi. Pairing isn't affected (it goes
+// by the Cardputer's id), but the stereo knows the network by its name, so it has to join again.
+func renameLinkWifi(a *App, l *RowList) {
+	old, _ := a.link.hotspotCreds()
+	a.push(newInput("WI-FI NAME", "Shown to people nearby. Empty: a neutral one", old, 32, false, func(name string) {
+		if name = strings.TrimSpace(name); name == old {
+			return
+		}
+		if name == "" {
+			name = newSSID()
+		}
+		if err := checkSSID(name); err != nil {
+			a.notify(err.Error(), true)
+			return
+		}
+		confirm(a, "CHANGE WI-FI NAME?", "It becomes "+name+". The stereo has to join it once, with the same password. It stays paired.", func() {
+			if a.linkStarting.Load() {
+				a.notify("The Wi-Fi is just turning on. Try again in a moment", true)
+				return
+			}
+			if err := a.link.setHotspotName(name); err != nil {
+				a.notify(err.Error(), true)
+				return
+			}
+			l.Refresh(a, l)
+			if !a.linkWifiUp {
+				a.notify("Wi-Fi name: "+name, false)
+				return
+			}
+			a.startLinkWifi(true, func(err error) { // makes the network again, with the new name
+				if err != nil {
+					alert(a, "DUO LINK WI-FI", err.Error())
+					return
+				}
+				a.notify("Wi-Fi name: "+name, false)
+			})
+		})
+	}))
 }
 
 func carName(a *App) string {
@@ -369,6 +410,8 @@ func linkHelp(addr string) []string {
 		"- Two fingers on the picture are Back (Esc); keep them there to hold it.",
 		"- Hide takes the buttons away so the picture fills the screen; the small tab at the right edge brings them back.",
 		"- With the buttons showing: the arrows, OK (Enter), Back (Esc) and Tab (hold it to lock). Keys opens the stereo's keyboard.",
+		"",
+		"Names: people nearby can see the Wi-Fi name, so a new one doesn't say whose it is. Change it with Wi-Fi name on this page. The stereo shows the Cardputer's own name, set in Settings > User > Device name.",
 		"",
 		"While a stereo is connected this screen doesn't dim or turn off by itself. While the Cardputer's own Wi-Fi is on it isn't on any other Wi-Fi.",
 	}

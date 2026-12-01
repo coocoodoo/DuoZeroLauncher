@@ -136,7 +136,7 @@ then reboot, or ask the user to restart it.
   cut short. `removeMu` keeps these jobs one at a time. Config changes (unpin, re-pin) and the
   rescan (`appsChanged`) go through `a.work` so they happen even if the wait was cancelled.
 - `alert` is a Confirm with only OK, for messages too long for a toast; Confirm shows 5 lines.
-- sudo took ~10 s per call here because the hostname (chris, set with Duo's old rename) was not in
+- sudo took ~10 s per call here because the hostname (set with Duo's old rename) was not in
   /etc/hosts ("unable to resolve host"). Fixed in Duo, with the password typed on the device
   (`fixHosts`/`hostsScript` in sys.go: points the 127.0.1.1 line at the name, keeps
   /etc/hosts.duo-bak): Settings > User > Device name now does it after `hostnamectl`, and Settings
@@ -309,6 +309,18 @@ then reboot, or ask the user to restart it.
   `zc-app install`. "Receive from an address" for networks that block broadcasts.
   `dlplay_test.go` shares an app over loopback.
 
+## Local changes (0.26.0)
+
+- Duo Link's Wi-Fi name was `DuoLink-<hostname>`, so a Cardputer named after its owner showed
+  that name to everyone nearby. New ones are `DuoLink-` and four random digits (`newSSID`).
+  Existing names are kept (the stereo joined them); Settings > Duo Link > Wi-Fi name changes one
+  (`renameLinkWifi`, `setHotspotName`; empty makes a neutral one) and remakes the network if
+  it's on. Pairing goes by `linkStore.ID`, so it stays. Renaming the device never changed the
+  Wi-Fi's name. The stereo still shows the device's name (`hostname()`).
+- **This repo is public.** No real names, email or network addresses, device IDs or data from
+  anyone's own files: use made-up ones in code, tests, notes and screenshots. Look through the
+  whole repo before a push, not only what changed, and pictures too.
+
 ## Local changes (0.25.0)
 
 - Genres (`music_genre.go`). Downloaded songs often have no genre, or a YouTube category
@@ -477,7 +489,7 @@ A review pass for speed and bugs (profiled with `go test -bench Draw -cpuprofile
 - Duo Link over the Cardputer's own Wi-Fi (`link_hotspot.go`): `startHotspot` (re)makes the
   NetworkManager profile "Duo Link" (AP, band bg, WPA2/CCMP, PMF off for head units, ipv4
   shared at `hotspotIP` 10.42.0.1/24, ipv6 off, autoconnect no) and brings it up; `stopHotspot`
-  takes it down so NM rejoins a saved network. Name `DuoLink-<host>` and an 8-digit password
+  takes it down so NM rejoins a saved network. Name `DuoLink-<host>` (four digits since 0.26.0) and an 8-digit password
   are made once and kept in duolink.json (`SSID`, `Pass`). `Config.LinkWifi` (`link_wifi`):
   `startLink` brings the hotspot up too (at boot as well); `App.linkWifiUp` tracks it; leaving
   for the stock launcher takes it down. Needs `wifi.share.protected` in the polkit rule (Doctor
