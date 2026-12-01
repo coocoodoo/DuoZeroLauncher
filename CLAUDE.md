@@ -79,8 +79,9 @@ then reboot, or ask the user to restart it.
   app.prev and src.prev and swaps in app, src and app.conf, and Duo re-execs itself.
   "Undo last update" (shown when app.prev exists) swaps them back. sudo (`withSudo`) is asked for
   only if Duo's folder isn't writable. Build log: ~/.cache/dslauncher/update/build.log.
-- **Releasing:** bump `const version` in main.go and `VERSION` in pkg/app.conf, then push to
-  `main`. Devices update from `main`, so only push code that builds and passes tests.
+- **Releasing:** bump `const version` in main.go and `VERSION` in pkg/app.conf, **add the
+  version to CHANGELOG.md** (a test fails without it; Duo shows it to users, so write it for
+  them: short, plain, one change a line), then push to `main`. Devices update from `main`, so only push code that builds and passes tests.
 - `app --version` prints the version; `app --update-check` downloads and builds the latest
   without installing it.
 
@@ -307,6 +308,19 @@ then reboot, or ask the user to restart it.
   ~/apps/<slug> (an existing copy is kept as `<slug>.prev-<time>` after a confirm) and runs
   `zc-app install`. "Receive from an address" for networks that block broadcasts.
   `dlplay_test.go` shares an app over loopback.
+
+## Local changes (0.24.0)
+
+- What's new (`changelog.go`, `CHANGELOG.md`, the user: "display changelog on each update").
+  Before: `checkForUpdates` also fetches CHANGELOG.md at the commit it found, and `offerUpdate`
+  lists every version since the installed one with INSTALL on key 4 only (`DocText.keyOnly`);
+  without a changelog it asks as before. After: `newsAtStart` compares `Config.SeenVersion`
+  (`seen_version`) with the version, `checkNews` shows the changes once, over the home screen
+  only, and saves then. Coming from before 0.24.0 there is no `seen_version`, so the version in
+  `src.prev/main.go` says where to start. New installs (`Config.isNew`) see nothing. Also
+  Settings > Updates and Settings > Launcher > What's new.
+- The list before an update is drawn by the installed version, so it appears from the update
+  after the one that installs 0.24.0. `changelog_test.go`.
 
 ## Local changes (0.23.0)
 

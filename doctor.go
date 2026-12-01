@@ -975,8 +975,12 @@ type DocText struct {
 	paras []string
 	act   string
 	do    func(a *App)
-	top   int
-	lines []docLine
+	// art is the title's icon (nil: the Doctor's). keyOnly: only key 4 acts, not Enter (for
+	// something big, where Enter might just mean "go on").
+	art     []string
+	keyOnly bool
+	top     int
+	lines   []docLine
 }
 
 type docLine struct {
@@ -1036,7 +1040,7 @@ func (v *DocText) Key(a *App, k cp0.Key) {
 	case k.Back() || k.Slot() == 4:
 		a.snd.Play("back")
 		a.pop()
-	case (k.Name == "ENTER" || k.Slot() == 0) && v.do != nil:
+	case (k.Name == "ENTER" && !v.keyOnly || k.Slot() == 0) && v.do != nil:
 		a.snd.Play("select")
 		a.pop()
 		v.do(a)
@@ -1063,7 +1067,11 @@ func (v *DocText) Bar(a *App) []BarItem {
 
 func (v *DocText) Draw(a *App) {
 	g := a.g
-	pageTitle(a, v.title, artSystem)
+	art := v.art
+	if art == nil {
+		art = artSystem
+	}
+	pageTitle(a, v.title, art)
 	x, y, w, h := 6, docTextTop, W-12, docTextHeight
 	g.dsDetails(x, y, w, h)
 	lines := v.wrapped()

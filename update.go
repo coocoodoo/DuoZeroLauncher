@@ -327,9 +327,13 @@ func (a *App) runPrivileged(why, busy, script string, args []string, done func(e
 // checkForUpdates is the Settings action.
 func checkForUpdates(a *App) {
 	var latest string
+	var news []release
 	a.background("Checking GitHub for updates...", func() error {
 		v, err := latestVersion()
 		latest = v
+		if err == nil && newerVersion(v, version) {
+			news, _ = fetchChangelog() // (without it the update is still offered)
+		}
 		return err
 	}, func(err error) {
 		switch {
@@ -338,9 +342,7 @@ func checkForUpdates(a *App) {
 		case !newerVersion(latest, version):
 			a.notify("Duo Launcher "+version+" is up to date", false)
 		default:
-			confirm(a, "UPDATE?", fmt.Sprintf("Install Duo Launcher %s (you have %s)? It downloads and builds on the device, which takes a few minutes, then restarts.", latest, version), func() {
-				startUpdate(a, latest)
-			})
+			offerUpdate(a, latest, news, func(a *App) { startUpdate(a, latest) })
 		}
 	})
 }
@@ -396,6 +398,11 @@ func updateCheckCLI() int {
 		return 1
 	}
 	fmt.Printf("installed %s, GitHub %s, newer: %v\n", version, v, newerVersion(v, version))
+	if rs, err := fetchChangelog(); err == nil {
+		for _, p := range changelogParas(releasesBetween(rs, version, v), 0) {
+			fmt.Println(p)
+		}
+	}
 	w, err := buildUpdate(v, func(msg string, p float64) {
 		if msg != "" {
 			fmt.Printf("%3.0f%% %s\n", p*100, msg)

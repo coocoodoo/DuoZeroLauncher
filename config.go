@@ -13,37 +13,39 @@ import (
 )
 
 type Config struct {
-	Name       string
-	Color      int // index into themes (favourite colour)
-	Theme      int // index into uiThemes (launcher surface theme)
-	BirthMonth int
-	BirthDay   int
-	Message    string
-	Clock24    bool
-	Sounds     bool
-	SoundVol   int // 0..10
-	Jingle     bool
-	DimAfter   int // seconds, 0 = never
-	OffAfter   int // seconds after dimming, 0 = never
-	Sort       int // 0 name, 1 recently used
-	Pinned     []string
-	Hidden     map[string]bool
-	Used       map[string]int64
-	LastSSH    string
-	PictoAddr  string // the last PictoChat server joined by address
-	PictoCode  string // the last internet PictoChat room code
-	AlarmOn    bool
-	AlarmH     int
-	AlarmM     int
-	PIN        string
-	LockOnWake bool
-	LinkOn     bool   // Duo Link: show the screen on a car stereo
-	LinkAudio  bool   // and send it the sound
-	Saver      bool   // Wi-Fi off while the screen is off, on battery (saver.go)
-	LinkWifi   bool   // over the Cardputer's own Wi-Fi (a hotspot the stereo joins)
-	LinkFind   bool   // offer to connect when the car's Wi-Fi is in range (link_car.go)
-	LinkCar    string // that Wi-Fi's name
-	path       string
+	Name        string
+	Color       int // index into themes (favourite colour)
+	Theme       int // index into uiThemes (launcher surface theme)
+	BirthMonth  int
+	BirthDay    int
+	Message     string
+	Clock24     bool
+	Sounds      bool
+	SoundVol    int // 0..10
+	Jingle      bool
+	DimAfter    int // seconds, 0 = never
+	OffAfter    int // seconds after dimming, 0 = never
+	Sort        int // 0 name, 1 recently used
+	Pinned      []string
+	Hidden      map[string]bool
+	Used        map[string]int64
+	LastSSH     string
+	PictoAddr   string // the last PictoChat server joined by address
+	PictoCode   string // the last internet PictoChat room code
+	AlarmOn     bool
+	AlarmH      int
+	AlarmM      int
+	PIN         string
+	LockOnWake  bool
+	LinkOn      bool   // Duo Link: show the screen on a car stereo
+	LinkAudio   bool   // and send it the sound
+	Saver       bool   // Wi-Fi off while the screen is off, on battery (saver.go)
+	LinkWifi    bool   // over the Cardputer's own Wi-Fi (a hotspot the stereo joins)
+	LinkFind    bool   // offer to connect when the car's Wi-Fi is in range (link_car.go)
+	LinkCar     string // that Wi-Fi's name
+	SeenVersion string // the version whose changes were last shown (changelog.go)
+	isNew       bool   // there were no saved settings: a new install
+	path        string
 }
 
 func defaultConfig() *Config {
@@ -71,6 +73,7 @@ func loadConfig() *Config {
 	c.path = configPath()
 	data, err := os.ReadFile(c.path)
 	if err != nil {
+		c.isNew = os.IsNotExist(err)
 		return c
 	}
 	for _, line := range strings.Split(string(data), "\n") {
@@ -153,6 +156,8 @@ func loadConfig() *Config {
 			c.LinkWifi = b
 		case "link_find":
 			c.LinkFind = b
+		case "seen_version":
+			c.SeenVersion = v
 		case "link_car":
 			c.LinkCar = v
 		}
@@ -195,6 +200,7 @@ func (c *Config) Save() error {
 		"alarm_h=" + strconv.Itoa(c.AlarmH), "alarm_m=" + strconv.Itoa(c.AlarmM),
 		"pin=" + c.PIN, "lock_on_wake=" + bit(c.LockOnWake), "duo_link=" + bit(c.LinkOn), "link_audio=" + bit(c.LinkAudio),
 		"link_wifi=" + bit(c.LinkWifi), "link_find=" + bit(c.LinkFind),
+		"seen_version=" + c.SeenVersion,
 		"link_car=" + strings.NewReplacer("\n", "", "\r", "").Replace(c.LinkCar), "saver=" + bit(c.Saver),
 	}
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {

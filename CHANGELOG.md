@@ -1,0 +1,126 @@
+# Changelog
+
+What's new in each version of Duo Launcher, newest first. Duo shows this on the Cardputer: before
+you install an update, once after it, and any time in Settings > Updates > What's new.
+
+## 0.24.0 - 2026-11-30
+
+- See what's new before you install an update, and once after it.
+- Settings > Updates > What's new lists every version's changes.
+
+## 0.23.0 - 2026-11-30
+
+- Duo Link: swipes go the right way. Apps follow your finger and glide when you flick. Lists scroll and rows can be tapped.
+- Stereo app 1.3: Hide makes the picture fill the screen, and two fingers go Back. Install it again on the stereo to get it.
+- Press L on the home screen to connect to your stereo. Duo can also ask when your car's Wi-Fi is near (Settings > Duo Link > Car Wi-Fi).
+- The time is always beside the battery, with AM or PM. Settings > Clock has 12 or 24 hours and an easier time zone list.
+- Music continues where you left off, even after a restart.
+- Music has a Library: artists, albums, genres, years, favourites, most played, search and more.
+
+## 0.22.0 - 2026-11-27
+
+- Battery saver: on battery, Wi-Fi turns off while the screen is off (Settings > Screen).
+
+## 0.21.2 - 2026-11-27
+
+- With a PIN set, Duo starts locked.
+
+## 0.21.1 - 2026-11-27
+
+- Screens draw about 8 times faster.
+- Fixes for Duo Link, Music, Photos, the text editor and video.
+
+## 0.21.0 - 2026-11-27
+
+- Ten themes in Settings > Themes.
+
+## 0.20.2 - 2026-11-27
+
+- The Cardputer's speaker goes quiet while its sound plays on the stereo.
+
+## 0.20.1 - 2026-11-27
+
+- Switch between Wi-Fi networks, and connect to a saved one, in Settings > Wi-Fi.
+
+## 0.20.0 - 2026-11-27
+
+- Duo Link works over the Cardputer's own Wi-Fi, with steps to set up a stereo.
+- Duo Link no longer works over USB, because it kept disconnecting.
+
+## 0.19.0 - 2026-11-26
+
+- Duo Link plays the Cardputer's sound on the stereo.
+
+## 0.18.0 - 2026-11-26
+
+- Send files to another Cardputer, and receive them.
+
+## 0.17.0 - 2026-11-26
+
+- A video player, opened from Files.
+
+## 0.16.0 - 2026-11-26
+
+- Music: shuffle, repeat, media keys and Bluetooth remotes.
+- The song playing shows on the lock and home screens.
+
+## 0.15.0 - 2026-11-26
+
+- A text editor in Files.
+
+## 0.14.0 - 2026-11-26
+
+- A second page of Settings.
+
+## 0.13.1 - 2026-11-26
+
+- Checking for updates finds new versions right away.
+
+## 0.13.0 - 2026-11-26
+
+- Files, a file manager.
+
+## 0.12.0 - 2026-11-26
+
+- Photos, a photo viewer.
+
+## 0.11.1 - 2026-11-26
+
+- Newly installed apps show up without a restart.
+
+## 0.11.0 - 2026-11-25
+
+- Five more Music visualizers.
+
+## 0.10.1 - 2026-11-25
+
+- Music shows just the visualizer, without names or key hints over it.
+
+## 0.10.0 - 2026-11-25
+
+- Music is built in and keeps playing in the background.
+
+## 0.9.0 - 2026-11-25
+
+- Duo Link: the Cardputer's screen on an Android car stereo.
+
+## 0.8.2 - 2026-11-25
+
+- The Doctor explains what each check does and what to do.
+
+## 0.8.1 - 2026-11-25
+
+- The Doctor checks and fixes more, and can undo its fixes.
+- The PIN is no longer asked for several times after locking.
+
+## 0.8.0 - 2026-11-25
+
+- App search, recent apps, brightness keys, screenshots, a low battery warning and Download Play.
+
+## 0.7.0 - 2026-11-25
+
+- PictoChat is built in.
+
+## 0.6.0 - 2026-11-25
+
+- Duo can update itself from GitHub.

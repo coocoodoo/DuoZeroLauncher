@@ -670,6 +670,7 @@ func launcherPage(a *App) View {
 				}},
 			{Label: "Version", Value: "Duo Launcher " + version},
 			{Label: "Check for updates", Kind: rowAction, Value: "GITHUB", Do: func(a *App, r *Row) { checkForUpdates(a) }},
+			{Label: "What's new", Kind: rowLink, Do: func(a *App, r *Row) { showChangelog(a) }},
 		}
 		if fileExists(filepath.Join(appDir, "app.prev")) {
 			l.Rows = append(l.Rows, &Row{Label: "Undo last update", Kind: rowAction, Do: func(a *App, r *Row) { undoUpdate(a) }})

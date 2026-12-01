@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.23.0"
+const version = "0.24.0"
 
 // View is one screen (home, settings, a dialog...).
 type View interface {
@@ -90,6 +90,7 @@ type App struct {
 	batWarned    int         // low-battery warning shown: 0 none, 1 low, 2 almost empty
 	doctorAsk    []*docCheck // the start-up check found these; asked about once the home screen shows
 	doctorAskFP  string
+	news         []release    // changes to show after an update (changelog.go)
 	link         *linkServer  // Duo Link: a car stereo showing this screen
 	linkKbd      linkKeyboard // writes the stereo's keys into the keyboard device
 	touchQ       touchQueue   // touches from the stereo (link_touch.go), for the UI thread
@@ -166,6 +167,7 @@ func main() {
 	}
 	a.link = a.newLink()
 	if !a.sim {
+		a.newsAtStart()
 		go a.doctorAtStart()
 		go a.watchRemotes()
 		go saverRecover()    // a Duo that stopped while asleep could leave Wi-Fi off
@@ -367,6 +369,7 @@ func (a *App) loop() {
 		}
 		a.idle()
 		a.checkBattery()
+		a.checkNews() // before the Doctor's question: that waits for the home screen too
 		a.checkDoctorAsk()
 		a.checkApps()
 		a.checkSaver()
