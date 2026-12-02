@@ -3,6 +3,16 @@
 What's new in each version of Duo Launcher, newest first. Duo shows this on the Cardputer: before
 you install an update, once after it, and any time in Settings > Updates > What's new.
 
+## 0.29.0 - 2026-12-01
+
+- Duo Link is simpler. It has one switch, on or off, and L on the home screen and "Duo Link detected" use that same switch.
+- Duo asks before leaving your Wi-Fi to connect to the stereo. If you say no, nothing changes.
+- Duo Link stays on until you turn it off. It no longer turns itself off a few minutes after the stereo leaves.
+- When the stereo has been gone for 2 minutes, Duo asks whether to turn Duo Link off and go back to your usual Wi-Fi.
+- Turn it off from the switch, or press L and choose TURN OFF (key 7).
+- Settings > Duo Link is shorter. The car options are under In the car, and the address, paired stereos and help are under More.
+- If Duo Link can't connect, it turns off and tells you why, so it's never left half on.
+
 ## 0.28.0 - 2026-11-30
 
 - Duo feels livelier. Screens slide in with a little bounce, and slide the other way when you go back. Boxes pop in and shrink away.

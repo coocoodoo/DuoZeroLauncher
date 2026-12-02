@@ -36,9 +36,16 @@ type LinkSetup struct {
 }
 
 // startLinkSetup turns everything on (Wi-Fi first: it takes a few seconds) and opens the steps.
+// It uses the Cardputer's own Wi-Fi, so it asks first if that means leaving the one it is on.
 func startLinkSetup(a *App) {
-	a.cfg.LinkOn, a.cfg.LinkWifi = true, true
-	a.trip = nil // on until it's turned off
+	old := a.cfg.LinkWifi
+	a.cfg.LinkWifi = true
+	a.askLeave(func() { setupLink(a) }, func() { a.cfg.LinkWifi = old })
+}
+
+func setupLink(a *App) {
+	a.cfg.LinkOn = true
+	a.gone = linkGone{}
 	a.save()
 	if err := a.link.start(); err != nil {
 		alert(a, "DUO LINK", "Duo Link can't start: "+err.Error())

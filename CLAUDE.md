@@ -309,6 +309,25 @@ then reboot, or ask the user to restart it.
   `zc-app install`. "Receive from an address" for networks that block broadcasts.
   `dlplay_test.go` shares an app over loopback.
 
+## Local changes (0.29.0)
+
+- Duo Link's connect flow, simpler (the user: "very confusing ... the before was better"). One
+  state, `Config.LinkOn`, whichever way it was turned on: the switch, L, YES to "Duo Link
+  detected" and Connect now all go through `linkGo` -> `askLeave` -> `linkConnect` (which shows
+  `LinkGo`). `askLeave` asks "LEAVE WI-FI?" before taking the Cardputer off the Wi-Fi it is on
+  (its own Wi-Fi, or joining the car's in SHARED mode; `linkLeaves`, `linkWifiNow`); NO changes
+  nothing. Set up a new stereo and switching Connect over to CARDPUTER WI-FI while on ask too.
+- The trips of 0.23.0 (Duo Link turning itself off 3-5 minutes later) are gone. Instead
+  `linkGone`/`checkGone` asks once (`LinkGoneAsk`: TURN OFF / KEEP ON) when a stereo that was
+  connected has been gone `goneAsk` (2 min); never with the screen off or over `canAskCar`'s
+  exceptions, and it closes if the stereo comes back. `linkOff` turns it off (toast: back to your
+  usual Wi-Fi). A failure in `LinkGo` turns it off too, never half on.
+- `LinkGo` keys: 4 HIDE (stays on), 7 TURN OFF, 8 hides. Never put TURN OFF on 8.
+- Settings > Duo Link: switch, Status, Connect over, Wi-Fi name/password, Sound, Set up a new
+  stereo, In the car (`linkCarPage`), More (`linkMorePage`: address, paired stereos, new
+  password, help). `refreshLinkPage` refreshes every "duolink*" page in the stack.
+- Tests: `TestLinkAsksBeforeLeaving`, `TestLinkGoneAsks`, `TestLinkGoneTiming` (link_touch_test.go).
+
 ## Local changes (0.28.0)
 
 - Motion (`fx.go`, the user: "a pop or rubberband effect when navigating the UI ... smooth

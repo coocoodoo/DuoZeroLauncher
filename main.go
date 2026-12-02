@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.28.0"
+const version = "0.29.0"
 
 // View is one screen (home, settings, a dialog...).
 type View interface {
@@ -99,7 +99,7 @@ type App struct {
 	appTouchMu   sync.Mutex
 	appTouch     touchTrack   // the finger while another app has the screen
 	linkStarting atomic.Bool  // its Wi-Fi is being set up right now
-	trip         *linkTrip    // Duo Link is on for this trip only (link_car.go)
+	gone         linkGone     // notices the stereo leaving, to ask whether to turn Duo Link off
 	car          carWatch     // looks for the car's Wi-Fi
 	linkWifiUp   bool         // Duo Link's own Wi-Fi (the hotspot) is up
 	appRunning   atomic.Bool  // another app has the screen (runApp)
@@ -178,7 +178,7 @@ func main() {
 		if a.cfg.LinkOn {
 			a.startLink()
 		} else {
-			go func() { // a Duo that crashed during a trip could leave its Wi-Fi on
+			go func() { // a Duo that crashed could leave Duo Link's Wi-Fi on
 				if hotspotActive() && !a.linkStarting.Load() {
 					stopHotspot()
 				}
@@ -393,7 +393,7 @@ func (a *App) loop() {
 		a.checkApps()
 		a.checkSaver()
 		a.checkCar()
-		a.checkTrip()
+		a.checkGone()
 		a.checkDesktop()
 		a.checkAlarm()
 		// one more frame after the last animated one: it is the frame that takes a toast or the
@@ -1145,9 +1145,9 @@ func (a *App) shutdown() {
 	if a.link != nil {
 		a.link.shutdown()
 	}
-	restoreLinkAudio()                              // the speaker plays again for whatever runs next
-	a.saverQuit()                                   // and Wi-Fi is back on
-	if (a.leave || a.trip != nil) && a.linkWifiUp { // the stock launcher gets the usual Wi-Fi back
+	restoreLinkAudio()           // the speaker plays again for whatever runs next
+	a.saverQuit()                // and Wi-Fi is back on
+	if a.leave && a.linkWifiUp { // the stock launcher gets the usual Wi-Fi back
 		stopHotspot()
 	}
 	if a.blanked { // never leave whatever runs next with the panel powered down

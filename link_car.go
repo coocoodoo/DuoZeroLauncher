@@ -11,9 +11,11 @@ package main
 // What connecting does depends on "Connect over": with the Cardputer's own Wi-Fi that network is
 // turned on and the stereo joins it; with a shared Wi-Fi the Cardputer joins the car's.
 //
-// Duo Link turned on this way is only for the trip (linkTrip): some minutes after the stereo is
-// gone Duo turns it off again, and the Cardputer goes back to its usual Wi-Fi. Duo Link switched
-// on in Settings stays on, as before.
+// Duo Link is on or off, whichever way it was turned on (the switch in Settings, L, YES): it stays
+// on until it's turned off. Duo never leaves the Wi-Fi the Cardputer is on without asking
+// (askLeave), and when a stereo has gone it asks whether to turn Duo Link off (linkGone) instead
+// of doing it by itself. (0.23.0 to 0.28.0 had "trips" that turned it off on their own: the user
+// found that confusing.)
 
 import (
 	"dslauncher/cp0"
@@ -28,8 +30,7 @@ const (
 	carLookBusy = time.Minute      // and while on one (a look interrupts it for a moment)
 	carAway     = 10 * time.Minute // unseen this long means a new arrival next time
 	carAskFor   = time.Minute      // how long the question stays up
-	tripGone    = 3 * time.Minute  // the stereo left
-	tripWait    = 5 * time.Minute  // the stereo never came
+	goneAsk     = 2 * time.Minute  // a stereo gone this long: ask whether to turn Duo Link off
 )
 
 // ---- noticing the car ----
@@ -82,7 +83,7 @@ func parseCarScan(out string) (inRange map[string]bool, inUse string) {
 
 // carWanted: Duo Link could connect but hasn't, and looking around is possible.
 func (a *App) carWanted() bool {
-	return a.cfg.LinkFind && a.cfg.LinkCar != "" && a.dimLevel < 2 && !a.linkWifiUp && a.trip == nil &&
+	return a.cfg.LinkFind && a.cfg.LinkCar != "" && a.dimLevel < 2 && !a.linkWifiUp &&
 		!a.linkStarting.Load() && a.link != nil && a.link.connected() == ""
 }
 
@@ -208,70 +209,76 @@ func linkBox(a *App, v View, h int) (g *G, x, y, w, bh int) {
 
 // ---- connecting ----
 
-// linkTrip is Duo Link turned on for this trip only.
-type linkTrip struct {
-	waiting time.Time // since when no stereo is connected (zero: one is)
-	had     bool      // one was connected
+// ---- turning it on and off ----
+
+// linkWifiNow is the Wi-Fi the Cardputer is on ("" if none); tests change it.
+var linkWifiNow = func(a *App) string { return a.status.snapshot().SSID }
+
+// linkLeaves says which Wi-Fi turning Duo Link on would take the Cardputer off ("" if none), and
+// the one it would join instead ("" when it makes its own).
+func (a *App) linkLeaves() (leave, join string) {
+	on := linkWifiNow(a)
+	if on == "" || a.linkWifiUp {
+		return "", ""
+	}
+	if a.cfg.LinkWifi {
+		if own, _ := a.link.hotspotCreds(); on == own {
+			return "", ""
+		}
+		return on, ""
+	}
+	if car := a.cfg.LinkCar; car != "" && car != on {
+		return on, car
+	}
+	return "", ""
 }
 
-// over says whether the trip has ended.
-func (t *linkTrip) over(now time.Time, connected bool) bool {
-	if connected {
-		t.had, t.waiting = true, time.Time{}
-		return false
-	}
-	if t.waiting.IsZero() {
-		t.waiting = now
-	}
-	if t.had {
-		return now.Sub(t.waiting) > tripGone
-	}
-	return now.Sub(t.waiting) > tripWait
-}
-
-// checkTrip turns Duo Link off again when the stereo has been gone a while (main loop).
-func (a *App) checkTrip() {
-	if a.trip == nil || a.linkStarting.Load() || !a.trip.over(time.Now(), a.link.connected() != "") {
+// askLeave runs yes at once, or after asking if Duo Link would take the Cardputer off its Wi-Fi.
+// no (if set) runs when the answer is no.
+func (a *App) askLeave(yes, no func()) {
+	leave, join := a.linkLeaves()
+	if leave == "" {
+		yes()
 		return
 	}
-	had := a.trip.had
-	a.endTrip()
-	if had {
-		a.notify("The stereo is gone: Duo Link is off again", false)
-	} else {
-		a.notify("No stereo connected: Duo Link is off again", false)
+	msg := "To make its own Wi-Fi for the stereo, the Cardputer leaves " + leave +
+		". It goes back when you turn Duo Link off."
+	if join != "" {
+		msg = "To reach the stereo, the Cardputer leaves " + leave + " and joins " + join + ", the stereo's Wi-Fi."
 	}
+	a.snd.Play("modal")
+	a.push(&Confirm{title: "LEAVE WI-FI?", msg: msg, yes: yes, no: func() {
+		if no != nil {
+			no()
+		}
+		if a.cfg.LinkOn {
+			a.notify("Nothing changed", false)
+		} else {
+			a.notify("Duo Link stays off", false)
+		}
+		a.refreshLinkPage()
+	}})
 }
 
-// endTrip turns off what the trip turned on.
-func (a *App) endTrip() {
-	a.trip = nil
-	a.stopLink()
-	a.car.asked, a.car.lastSeen = true, time.Now() // still in the car: don't ask again right away
-	a.refreshLinkPage()
-}
-
-// linkGo connects to the stereo: L on the home screen, YES to the question, Connect now in
-// Settings. While one is connected it offers to disconnect.
+// linkGo is the one way to turn Duo Link on: the switch in Settings, L on the home screen, YES to
+// "Duo Link detected". Already on, it shows how far it got (with TURN OFF); with a stereo
+// connected it offers to disconnect.
 func (a *App) linkGo() {
 	if n := a.link.connected(); n != "" {
 		confirm(a, "DUO LINK", n+" is showing this screen. Disconnect it and turn Duo Link off?", func() {
-			a.trip = nil
-			a.cfg.LinkOn = false
-			a.save()
-			a.stopLink()
-			a.car.asked, a.car.lastSeen = true, time.Now()
-			a.notify("Duo Link is off. Press L to connect again", false)
-			a.refreshLinkPage()
+			a.linkOff(true)
 		})
 		return
 	}
 	a.car.asked, a.car.lastSeen, a.car.pending = true, time.Now(), false // no need to ask on this stay
-	if a.trip == nil && !a.cfg.LinkOn {
-		a.trip = &linkTrip{}
-	} else if a.trip != nil {
-		a.trip.waiting = time.Time{} // a new start to the wait
-	}
+	a.askLeave(a.linkConnect, nil)
+}
+
+// linkConnect turns Duo Link on (it stays on until it's turned off) and shows LinkGo.
+func (a *App) linkConnect() {
+	a.cfg.LinkOn = true
+	a.save()
+	a.gone = linkGone{}
 	v := &LinkGo{over: a.cfg.LinkWifi, t0: time.Now()}
 	a.snd.Play("open")
 	a.push(v)
@@ -279,6 +286,7 @@ func (a *App) linkGo() {
 		v.fail(a, "Duo Link can't start: "+err.Error())
 		return
 	}
+	a.refreshLinkPage()
 	if a.sim || a.linkStarting.Load() {
 		return // (its Wi-Fi is on its way up already: LinkGo shows when it is)
 	}
@@ -288,7 +296,7 @@ func (a *App) linkGo() {
 		}
 		a.startLinkWifi(false, func(err error) {
 			switch {
-			case a.trip == nil && !a.cfg.LinkOn: // stopped meanwhile (and not started again)
+			case !a.cfg.LinkOn: // turned off meanwhile
 				a.stopLinkWifi()
 			case err != nil:
 				v.fail(a, err.Error())
@@ -299,7 +307,7 @@ func (a *App) linkGo() {
 	car := a.cfg.LinkCar
 	if car == "" { // just the Wi-Fi the Cardputer is on
 		if primaryIP() == "" {
-			v.fail(a, "The Cardputer isn't on any Wi-Fi. Choose the car's in Settings > Duo Link > Car Wi-Fi, or connect over the Cardputer's own.")
+			v.fail(a, "The Cardputer isn't on any Wi-Fi. Join the stereo's Wi-Fi first, or set Connect over to CARDPUTER WI-FI.")
 			return
 		}
 		v.joined = true
@@ -319,6 +327,107 @@ func (a *App) linkGo() {
 			a.dirty = true
 		}
 	}()
+}
+
+// linkOff turns Duo Link off, and its Wi-Fi: the Cardputer goes back to its usual one.
+func (a *App) linkOff(say bool) {
+	wifi := a.linkWifiUp
+	a.cfg.LinkOn = false
+	a.save()
+	a.stopLink()
+	a.gone = linkGone{}
+	a.car.asked, a.car.lastSeen = true, time.Now() // still in the car: don't ask again right away
+	a.refreshLinkPage()
+	switch {
+	case !say:
+	case wifi:
+		a.notify("Duo Link is off: back to your usual Wi-Fi", false)
+	default:
+		a.notify("Duo Link is off", false)
+	}
+}
+
+// ---- the stereo has gone ----
+
+// linkGone notices a stereo leaving, to ask once whether to turn Duo Link off (UI thread only).
+type linkGone struct {
+	name  string    // the stereo that was connected ("" none yet)
+	since time.Time // when it left (zero: it's still there)
+	asked bool
+}
+
+// left takes in who is connected now and says whether it's time to ask.
+func (g *linkGone) left(now time.Time, connected string) bool {
+	if connected != "" {
+		*g = linkGone{name: connected}
+		return false
+	}
+	if g.name == "" || g.asked {
+		return false
+	}
+	if g.since.IsZero() {
+		g.since = now
+	}
+	return now.Sub(g.since) >= goneAsk
+}
+
+// checkGone runs from the main loop. It never wakes the screen: the question waits until the
+// screen is on, over a screen where it doesn't get in the way.
+func (a *App) checkGone() {
+	if a.link == nil || !a.cfg.LinkOn {
+		a.gone = linkGone{}
+		return
+	}
+	if !a.gone.left(time.Now(), a.link.connected()) || a.dimLevel > 0 || !a.canAskCar() {
+		return
+	}
+	a.gone.asked = true
+	a.snd.Play("notice")
+	a.push(&LinkGoneAsk{name: a.gone.name, wifi: a.linkWifiUp})
+}
+
+// LinkGoneAsk: the stereo left a while ago; turn Duo Link off? It goes away if the stereo comes back.
+type LinkGoneAsk struct {
+	name string
+	wifi bool // the Cardputer's own Wi-Fi is on
+}
+
+func (v *LinkGoneAsk) Key(a *App, k cp0.Key) {
+	switch {
+	case k.Name == "ENTER" || k.Slot() == 0:
+		a.pop()
+		a.snd.Play("select")
+		a.linkOff(true)
+	case k.Back() || k.Slot() == 4:
+		a.pop()
+		a.snd.Play("back")
+		a.notify("Duo Link stays on. Press L to turn it off", false)
+	}
+}
+
+func (v *LinkGoneAsk) Bar(a *App) []BarItem {
+	return []BarItem{{"TURN OFF", artOK, false}, {}, {}, {}, {"KEEP ON", artNo, false}}
+}
+
+func (v *LinkGoneAsk) Animating(a *App) bool {
+	if a.link.connected() != "" && a.top() == View(v) {
+		a.pop()
+	}
+	return false
+}
+
+func (v *LinkGoneAsk) Draw(a *App) {
+	g, x, y, w, _ := linkBox(a, v, 100)
+	g.textC(W/2, y+9, "DUO LINK", cPictoEnter, 1, false)
+	g.textC(W/2, y+27, fit(v.name, w-20, 1, false), cWhite, 1, false)
+	g.textC(W/2, y+41, "isn't connected any more.", hex(0xb0b0b0), 1, false)
+	g.hline(x+30, y+57, w-60, hex(0x606060))
+	if v.wifi {
+		g.textC(W/2, y+64, "Turn Duo Link off and go back", cWhite, 1, false)
+		g.textC(W/2, y+77, "to your usual Wi-Fi?", cWhite, 1, false)
+	} else {
+		g.textC(W/2, y+70, "Turn Duo Link off?", cWhite, 1, false)
+	}
 }
 
 // joinCar joins the car's Wi-Fi with its saved password, unless the Cardputer is on it already.
@@ -353,8 +462,9 @@ func (v *LinkGo) fail(a *App, why string) {
 		return
 	}
 	v.err = why
-	if a.trip != nil { // nothing to wait for
-		a.endTrip()
+	if a.cfg.LinkOn { // half on helps nobody: off, and the switch shows it
+		a.linkOff(false)
+		v.err += " Duo Link is off."
 	}
 	if a.top() == View(v) {
 		a.snd.Play("error")
@@ -371,16 +481,16 @@ func (v *LinkGo) Key(a *App, k cp0.Key) {
 			a.snd.Play("back")
 			a.pop()
 		}
-	case k.Name == "ENTER" || k.Slot() == 0: // keep waiting behind whatever comes next
+	case k.Slot() == 3: // TURN OFF (never on 8: 8 goes back everywhere)
+		a.snd.Play("back")
+		a.pop()
+		a.linkOff(true)
+	case k.Name == "ENTER" || k.Slot() == 0: // Duo Link stays on, waiting behind whatever comes next
 		a.snd.Play("select")
 		a.pop()
 	case k.Back() || k.Slot() == 4:
 		a.snd.Play("back")
 		a.pop()
-		if a.trip != nil {
-			a.endTrip()
-			a.notify("Duo Link is off again", false)
-		}
 	}
 }
 
@@ -388,11 +498,7 @@ func (v *LinkGo) Bar(a *App) []BarItem {
 	if v.err != "" || !v.doneAt.IsZero() {
 		return []BarItem{{"OK", artOK, false}, {}, {}, {}, {}}
 	}
-	stop := "STOP"
-	if a.trip == nil { // Duo Link stays on: there's nothing to stop
-		stop = "CLOSE"
-	}
-	return []BarItem{{"HIDE", artOK, false}, {}, {}, {}, {stop, artNo, false}}
+	return []BarItem{{"HIDE", artOK, false}, {}, {}, {"TURN OFF", artNo, false}, {}}
 }
 
 func (v *LinkGo) Animating(a *App) bool {
@@ -480,9 +586,9 @@ func (v *LinkGo) Draw(a *App) {
 // a network and join one at the same time.
 func carUse(a *App, ssid string, done func(join bool)) {
 	a.snd.Play("modal")
-	a.push(&Confirm{title: "DOES THE STEREO MAKE IT?",
-		msg: "Is " + ssid + " the stereo's own hotspot? Yes: the Cardputer joins it. " +
-			"No: it's only a sign you're in the car.",
+	a.push(&Confirm{title: "IS IT THE STEREO'S WI-FI?",
+		msg: "Does the stereo make " + ssid + " itself? YES: the Cardputer joins it to connect. " +
+			"NO: Duo only uses it to know you're in the car.",
 		yes: func() { done(true) }, no: func() { done(false) }})
 }
 
@@ -494,6 +600,7 @@ func pickCar(a *App, parent *RowList) {
 		a.car = carWatch{looking: a.car.looking, asked: true, lastSeen: time.Now()} // it's in range now: no need to ask
 		a.save()
 		parent.Refresh(a, parent)
+		a.refreshLinkPage()
 	}
 	typeIt := func(a *App) {
 		a.push(newInput("CAR WI-FI", "Network name (SSID)", a.cfg.LinkCar, 32, false, func(s string) { set(a, s) }))

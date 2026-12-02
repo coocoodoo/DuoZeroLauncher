@@ -134,10 +134,16 @@ func (a *App) newLink() *linkServer {
 	})
 }
 
-// refreshLinkPage reloads Settings > Duo Link if it is on screen.
+// refreshLinkPage reloads Settings > Duo Link and its pages wherever they are in the stack.
 func (a *App) refreshLinkPage() {
-	if l, ok := a.top().(*RowList); ok && l.Tag == "duolink" && l.Refresh != nil {
-		l.Refresh(a, l)
+	for _, v := range a.stack {
+		if l, ok := v.(*RowList); ok && strings.HasPrefix(l.Tag, "duolink") && l.Refresh != nil {
+			sel := l.Sel
+			l.Refresh(a, l)
+			if sel < len(l.Rows) {
+				l.Sel = sel
+			}
+		}
 	}
 	a.dirty = true
 }
@@ -230,67 +236,42 @@ func (v *LinkPair) Draw(a *App) {
 	g.textC(W/2, y+92, "Not yours? Press 8 or Esc to refuse.", hex(0xb0b0b0), 1, false)
 }
 
-// linkPage is Settings > Launcher > Duo Link.
+// linkPage is Settings > Launcher > Duo Link: the switch and what it does first, the rest one
+// page down (In the car, More).
 func linkPage(a *App) View {
 	l := page("DUO LINK", artLauncher)
 	l.Tag = "duolink"
 	l.Refresh = func(a *App, l *RowList) {
-		status := "OFF"
-		if a.link.isRunning() {
-			status = "WAITING FOR A STEREO"
-			if a.cfg.LinkWifi && !a.linkWifiUp {
-				status = "WI-FI NOT UP"
-			}
-			if n := a.link.connected(); n != "" {
-				status = "SHOWING ON " + n
-			}
-		}
-		addr := "NO NETWORK"
-		if a.cfg.LinkWifi && a.linkWifiUp {
-			addr = fmt.Sprintf("%s:%d", hotspotIP, a.link.port())
-		} else if ip := primaryIP(); ip != "" {
-			addr = fmt.Sprintf("%s:%d", ip, a.link.port())
-		}
+		addr := linkAddr(a)
 		ssid, pass := a.link.hotspotCreds()
 		l.Rows = []*Row{
 			{Label: "Duo Link", Kind: rowToggle, On: a.cfg.LinkOn, Do: func(a *App, r *Row) {
-				a.cfg.LinkOn = r.On
-				a.trip = nil // on until it's turned off, or off now
-				a.save()
 				if r.On {
-					a.startLink()
+					a.linkGo() // asks first if it would leave the Wi-Fi the Cardputer is on
 				} else {
-					a.stopLink()
+					a.linkOff(true)
 				}
 				l.Refresh(a, l)
 			}},
-			{Label: "Connect now", Kind: rowAction, Value: "L ON THE HOME SCREEN", Do: func(a *App, r *Row) { a.linkGo() }},
-			{Label: "Set up a stereo", Kind: rowLink, Do: func(a *App, r *Row) { startLinkSetup(a) }},
+			{Label: "Status", Value: linkStatus(a)},
 			{Label: "Connect over", Kind: rowChoice, Choices: []string{"CARDPUTER WI-FI", "SHARED WI-FI"},
 				Choice: btoi(!a.cfg.LinkWifi), Do: func(a *App, r *Row) {
-					a.cfg.LinkWifi = r.Choice == 0
-					a.save()
+					old, want := a.cfg.LinkWifi, r.Choice == 0
+					a.cfg.LinkWifi = want
 					switch {
-					case a.cfg.LinkWifi && a.cfg.LinkOn:
-						a.startLinkWifi(true, func(err error) {
-							if err != nil {
-								alert(a, "DUO LINK WI-FI", err.Error())
-							}
-						})
-					case !a.cfg.LinkWifi:
+					case !a.cfg.LinkOn || want == old:
+						a.save()
+					case !want: // its own Wi-Fi goes: the Cardputer goes back to its usual one
+						a.save()
 						a.stopLinkWifi()
+					default: // its own Wi-Fi comes: that leaves the one it is on, so ask
+						a.askLeave(func() {
+							a.save()
+							a.linkConnect()
+						}, func() { a.cfg.LinkWifi = old })
 					}
 					l.Refresh(a, l)
 				}},
-			{Label: "Car Wi-Fi", Kind: rowLink, Value: carName(a), Do: func(a *App, r *Row) { pickCar(a, l) }},
-			{Label: "Ask when it's in range", Kind: rowToggle, On: a.cfg.LinkFind && a.cfg.LinkCar != "", Off: a.cfg.LinkCar == "",
-				Do: func(a *App, r *Row) { a.cfg.LinkFind = r.On; a.save() }},
-			{Label: "Sound on the stereo", Kind: rowToggle, On: a.cfg.LinkAudio, Do: func(a *App, r *Row) {
-				a.cfg.LinkAudio = r.On
-				a.save()
-				a.notify("From the next time a stereo connects", false)
-			}},
-			{Label: "Status", Value: status},
 		}
 		if a.cfg.LinkWifi {
 			l.Rows = append(l.Rows,
@@ -298,8 +279,82 @@ func linkPage(a *App) View {
 				&Row{Label: "Wi-Fi password", Value: pass})
 		}
 		l.Rows = append(l.Rows,
-			&Row{Label: "Address", Value: addr},
-			&Row{Label: "Paired stereos", Kind: rowAction, Value: itoa(a.link.stereos()), Do: func(a *App, r *Row) {
+			&Row{Label: "Sound on the stereo", Kind: rowToggle, On: a.cfg.LinkAudio, Do: func(a *App, r *Row) {
+				a.cfg.LinkAudio = r.On
+				a.save()
+				a.notify("From the next time a stereo connects", false)
+			}},
+			&Row{Label: "Set up a new stereo", Kind: rowLink, Do: func(a *App, r *Row) { startLinkSetup(a) }},
+			&Row{Label: "In the car", Kind: rowLink, Value: carName(a), Do: func(a *App, r *Row) { a.push(linkCarPage(a)) }},
+			&Row{Label: "More", Kind: rowLink, Do: func(a *App, r *Row) { a.push(linkMorePage(a)) }})
+		switch {
+		case a.link.isRunning() && addr != "NO NETWORK":
+			l.Footer = "Get the app: http://" + addr
+		case a.cfg.LinkWifi:
+			l.Footer = "The Cardputer makes a Wi-Fi for the stereo"
+		default:
+			l.Footer = "The stereo and Cardputer share one Wi-Fi"
+		}
+	}
+	l.Refresh(a, l)
+	return l
+}
+
+// linkStatus is what Duo Link is doing, in a few words.
+func linkStatus(a *App) string {
+	switch {
+	case !a.link.isRunning():
+		return "OFF"
+	case a.link.connected() != "":
+		return "SHOWING ON " + a.link.connected()
+	case a.linkStarting.Load():
+		return "TURNING ON"
+	case a.cfg.LinkWifi && !a.linkWifiUp:
+		return "WI-FI NOT UP"
+	}
+	return "WAITING FOR A STEREO"
+}
+
+// linkAddr is where the stereo finds Duo Link (and the app), or "NO NETWORK".
+func linkAddr(a *App) string {
+	if a.cfg.LinkWifi && a.linkWifiUp {
+		return fmt.Sprintf("%s:%d", hotspotIP, a.link.port())
+	}
+	if ip := primaryIP(); ip != "" {
+		return fmt.Sprintf("%s:%d", ip, a.link.port())
+	}
+	return "NO NETWORK"
+}
+
+// linkCarPage is Settings > Duo Link > In the car.
+func linkCarPage(a *App) View {
+	l := page("IN THE CAR", artLauncher)
+	l.Tag = "duolink-car"
+	l.Refresh = func(a *App, l *RowList) {
+		l.Rows = []*Row{
+			{Label: "Car Wi-Fi", Kind: rowLink, Value: carName(a), Do: func(a *App, r *Row) { pickCar(a, l) }},
+			{Label: "Ask when it's in range", Kind: rowToggle, On: a.cfg.LinkFind && a.cfg.LinkCar != "", Off: a.cfg.LinkCar == "",
+				Do: func(a *App, r *Row) { a.cfg.LinkFind = r.On; a.save() }},
+			{Label: "Shortcut", Value: "L ON THE HOME SCREEN"},
+		}
+		l.Footer = "Duo asks to connect when it sees this Wi-Fi"
+		if a.cfg.LinkCar == "" {
+			l.Footer = "Choose a Wi-Fi that's only there in the car"
+		}
+	}
+	l.Refresh(a, l)
+	return l
+}
+
+// linkMorePage is Settings > Duo Link > More.
+func linkMorePage(a *App) View {
+	l := page("DUO LINK: MORE", artLauncher)
+	l.Tag = "duolink-more"
+	l.Refresh = func(a *App, l *RowList) {
+		addr := linkAddr(a)
+		l.Rows = []*Row{
+			{Label: "Address", Value: addr},
+			{Label: "Paired stereos", Kind: rowAction, Value: itoa(a.link.stereos()), Do: func(a *App, r *Row) {
 				if a.link.stereos() == 0 {
 					a.notify("No stereos paired", false)
 					return
@@ -308,7 +363,8 @@ func linkPage(a *App) View {
 					a.link.forget()
 					l.Refresh(a, l)
 				})
-			}})
+			}},
+		}
 		if a.cfg.LinkWifi {
 			l.Rows = append(l.Rows, &Row{Label: "New Wi-Fi password", Kind: rowAction, Do: func(a *App, r *Row) {
 				confirm(a, "NEW PASSWORD?", "Make a new Wi-Fi password? Stereos that joined will have to join again with it.", func() {
@@ -316,7 +372,7 @@ func linkPage(a *App) View {
 					if a.linkWifiUp {
 						a.startLinkWifi(true, nil)
 					}
-					l.Refresh(a, l)
+					a.refreshLinkPage()
 				})
 			}})
 		}
@@ -324,9 +380,6 @@ func linkPage(a *App) View {
 			a.push(&DocText{title: "DUO LINK", paras: linkHelp(addr)})
 		}})
 		l.Footer = "Shows this screen on an Android car stereo"
-		if a.link.isRunning() && addr != "NO NETWORK" {
-			l.Footer = "Get the app: http://" + addr
-		}
 	}
 	l.Refresh(a, l)
 	return l
@@ -387,19 +440,21 @@ func linkHelp(addr string) []string {
 	return []string{
 		"Duo Link shows this screen on an Android car stereo, and the stereo's buttons press keys here. It works over Wi-Fi only: a USB cable just charges the Cardputer.",
 		"",
-		"The easy way: Set up a stereo (on this page) walks you through it:",
+		"The easy way: Set up a new stereo (Settings > Duo Link) walks you through it:",
 		"1. The Cardputer makes its own Wi-Fi and shows its name and password.",
 		"2. On the stereo, join that Wi-Fi in Settings > Wi-Fi. If it says there's no internet, stay connected.",
 		"3. In the stereo's browser, type " + url + " and install Duo Link from there.",
 		"4. Open Duo Link on the stereo; it finds the Cardputer. Type the code this screen shows.",
 		"",
-		"After that, the stereo joins the Cardputer's Wi-Fi and Duo Link connects by itself whenever both are on.",
+		"After that, turn Duo Link on with its switch in Settings or L on the home screen. The stereo joins the Cardputer's Wi-Fi and connects by itself. If the Cardputer is on a Wi-Fi it has to leave, Duo asks first.",
+		"",
+		"Duo Link stays on until you turn it off (the switch, or L then TURN OFF). When the stereo has been gone for 2 minutes, Duo asks whether to turn it off and go back to your usual Wi-Fi.",
 		"",
 		"Connect over SHARED WI-FI instead if the stereo and the Cardputer are on the same network already (the stereo's own hotspot, say).",
 		"",
 		"In the car:",
-		"- Press L on the home screen to connect. Duo Link turned on this way is for this trip: a few minutes after the stereo is gone it turns off by itself, and the Cardputer goes back to its usual Wi-Fi.",
-		"- To be asked instead, choose Car Wi-Fi on this page: a network that's only there when the car is, like the stereo's own hotspot. When it comes in range Duo asks whether to connect. It can't be the Cardputer's own DuoLink network, because that one isn't there until Duo turns it on.",
+		"- Press L on the home screen to connect.",
+		"- To be asked instead, choose a Car Wi-Fi in Settings > Duo Link > In the car: a network that's only there when the car is, like the stereo's own hotspot. When it comes in range Duo asks whether to connect. It can't be the Cardputer's own DuoLink network, because that one isn't there until Duo turns it on.",
 		"",
 		"On the stereo:",
 		"- Home: the apps follow your finger. Tap one to choose it and tap again to open it, tap the clock for the calendar, swipe up for recent apps.",
@@ -409,7 +464,7 @@ func linkHelp(addr string) []string {
 		"- Hide takes the buttons away so the picture fills the screen; the small tab at the right edge brings them back.",
 		"- With the buttons showing: the arrows, OK (Enter), Back (Esc) and Tab (hold it to lock). Keys opens the stereo's keyboard.",
 		"",
-		"Names: people nearby can see the Wi-Fi name, so a new one doesn't say whose it is. Change it with Wi-Fi name on this page. The stereo shows the Cardputer's own name, set in Settings > User > Device name.",
+		"Names: people nearby can see the Wi-Fi name, so a new one doesn't say whose it is. Change it with Wi-Fi name in Settings > Duo Link. The stereo shows the Cardputer's own name, set in Settings > User > Device name.",
 		"",
 		"While a stereo is connected this screen doesn't dim or turn off by itself. While the Cardputer's own Wi-Fi is on it isn't on any other Wi-Fi.",
 	}

@@ -309,29 +309,175 @@ func TestCarWatch(t *testing.T) {
 	}
 }
 
-func TestLinkTrip(t *testing.T) {
+func TestLinkGoneTiming(t *testing.T) {
 	t0 := time.Now()
-	var tr linkTrip
-	if tr.over(t0, false) || tr.over(t0.Add(tripWait-time.Second), false) || !tr.over(t0.Add(tripWait+time.Second), false) {
-		t.Error("with no stereo it should end after tripWait")
+	var g linkGone
+	if g.left(t0, "") || g.left(t0.Add(time.Hour), "") {
+		t.Error("asked though no stereo ever came")
 	}
-	tr = linkTrip{}
-	tr.over(t0, false)
-	tr.over(t0.Add(time.Minute), true)
-	if tr.over(t0.Add(time.Hour), true) {
-		t.Error("ended while connected")
+	g.left(t0, "Radio")
+	if g.left(t0.Add(time.Minute), "") || g.left(t0.Add(time.Minute+goneAsk-time.Second), "") {
+		t.Error("asked too soon after the stereo left")
 	}
-	if tr.over(t0.Add(time.Hour), false) || tr.over(t0.Add(time.Hour+tripGone-time.Second), false) {
-		t.Error("ended too soon after the stereo left")
+	if g.left(t0.Add(2*time.Minute), "Radio") { // it came back (a tunnel, say)
+		t.Error("asked while it's back")
 	}
-	if tr.over(t0.Add(time.Hour+time.Minute), true) { // it came back (a tunnel, say)
-		t.Error("ended when it came back")
+	g.left(t0.Add(3*time.Minute), "")
+	if !g.left(t0.Add(3*time.Minute+goneAsk), "") {
+		t.Error("should ask once the stereo is gone a while")
 	}
-	if !func() bool {
-		tr.over(t0.Add(2*time.Hour), false)
-		return tr.over(t0.Add(2*time.Hour+tripGone+time.Second), false)
-	}() {
-		t.Error("should end once the stereo is gone for good")
+	g.asked = true
+	if g.left(t0.Add(time.Hour), "") {
+		t.Error("asked twice")
+	}
+}
+
+// Turning Duo Link on never leaves the Wi-Fi the Cardputer is on without asking: the switch, L,
+// and Set up a new stereo all ask, NO changes nothing, and it stays on until it's turned off.
+func TestLinkAsksBeforeLeaving(t *testing.T) {
+	a, h := carApp(t)
+	on := "MyHome"
+	was := linkWifiNow
+	linkWifiNow = func(*App) string { return on }
+	t.Cleanup(func() { linkWifiNow = was })
+
+	a.push(linkPage(a))
+	l := a.top().(*RowList)
+	touchShot(t, a, "link-page")
+	l.Sel = 0
+	l.Key(a, cp0.Key{Name: "ENTER"}) // the switch
+	c, ok := a.top().(*Confirm)
+	if !ok || !strings.Contains(c.msg, "MyHome") || a.cfg.LinkOn || a.link.isRunning() {
+		t.Fatalf("the switch should ask first: %T on %v", a.top(), a.cfg.LinkOn)
+	}
+	touchShot(t, a, "link-leave")
+	tapKey(a, 8) // NO
+	if a.top() != View(l) || a.cfg.LinkOn || a.link.isRunning() || l.Rows[0].On {
+		t.Fatalf("NO turned something on: %T, on %v", a.top(), a.cfg.LinkOn)
+	}
+	l.Key(a, cp0.Key{Name: "ENTER"})
+	tapKey(a, 4) // YES
+	v, ok := a.top().(*LinkGo)
+	if !ok || !a.cfg.LinkOn || !a.link.isRunning() {
+		t.Fatalf("YES: %T, on %v", a.top(), a.cfg.LinkOn)
+	}
+	touchShot(t, a, "link-go")
+	tapKey(a, 8) // hides it; Duo Link stays on
+	if a.top() != View(l) || !a.cfg.LinkOn || !l.Rows[0].On {
+		t.Fatalf("8 should only hide it: %T, on %v", a.top(), a.cfg.LinkOn)
+	}
+	touchShot(t, a, "link-page-on")
+
+	// L while it's on: no question (nothing to leave), the steps again, and TURN OFF on 7
+	a.pop()
+	a.linkWifiUp = true
+	h.Key(a, cp0.Key{Ch: 'l'})
+	v, ok = a.top().(*LinkGo)
+	if !ok {
+		t.Fatalf("L while on: %T", a.top())
+	}
+	touchShot(t, a, "link-go-wait")
+	tapKey(a, 7)
+	if a.cfg.LinkOn || a.link.isRunning() || a.linkWifiUp {
+		t.Fatal("TURN OFF left Duo Link on")
+	}
+	if !strings.Contains(a.toast, "usual Wi-Fi") {
+		t.Errorf("toast %q", a.toast)
+	}
+
+	// L while off asks too; a failure turns it off again and says so
+	h.Key(a, cp0.Key{Ch: 'l'})
+	if _, ok := a.top().(*Confirm); !ok {
+		t.Fatalf("L should ask first: %T", a.top())
+	}
+	tapKey(a, 4)
+	v = a.top().(*LinkGo)
+	v.fail(a, "The Cardputer couldn't make its Wi-Fi.")
+	if a.cfg.LinkOn || a.link.isRunning() || !strings.HasSuffix(v.err, "Duo Link is off.") {
+		t.Fatalf("a failure left it on: %v %q", a.cfg.LinkOn, v.err)
+	}
+	touchShot(t, a, "link-go-error")
+	tapKey(a, 4)
+
+	// not on any Wi-Fi: nothing to leave, so no question
+	on = ""
+	a.linkGo()
+	if _, ok := a.top().(*LinkGo); !ok || !a.cfg.LinkOn {
+		t.Fatalf("with no Wi-Fi to leave: %T", a.top())
+	}
+	a.pop()
+	a.linkOff(false)
+
+	// shared Wi-Fi with the stereo's own: leaving for it asks, and names both
+	on, a.cfg.LinkWifi = "MyHome", false
+	a.linkGo()
+	c, ok = a.top().(*Confirm)
+	if !ok || !strings.Contains(c.msg, "MyHome") || !strings.Contains(c.msg, "CarStereo_5F2A") {
+		t.Fatalf("joining the car's Wi-Fi should ask: %T", a.top())
+	}
+	tapKey(a, 8)
+
+	// Set up a new stereo uses the Cardputer's own Wi-Fi: it asks, and NO leaves the choice alone
+	startLinkSetup(a)
+	if _, ok := a.top().(*Confirm); !ok {
+		t.Fatalf("set up should ask: %T", a.top())
+	}
+	tapKey(a, 8)
+	if a.cfg.LinkWifi || a.cfg.LinkOn {
+		t.Error("NO to set up changed the settings")
+	}
+
+	// the other pages
+	a.push(linkCarPage(a))
+	touchShot(t, a, "link-car-page")
+	a.pop()
+	a.push(linkMorePage(a))
+	touchShot(t, a, "link-more-page")
+	a.pop()
+}
+
+// When the stereo has gone a while Duo asks whether to turn Duo Link off: never over the lock
+// screen or with the screen off, gone if the stereo comes back, and YES turns it off.
+func TestLinkGoneAsks(t *testing.T) {
+	a, _ := carApp(t)
+	a.cfg.LinkOn = true
+	if err := a.link.start(); err != nil {
+		t.Fatal(err)
+	}
+	a.linkWifiUp = true
+	long := func() { a.gone = linkGone{name: "Radio", since: time.Now().Add(-goneAsk - time.Second)} }
+	long()
+	a.push(&Lock{})
+	a.checkGone()
+	if _, ok := a.top().(*Lock); !ok {
+		t.Fatalf("asked over the lock screen: %T", a.top())
+	}
+	a.pop()
+	a.dimLevel = 2
+	a.checkGone()
+	a.dimLevel = 0
+	if _, ok := a.top().(*Home); !ok {
+		t.Fatalf("asked with the screen off: %T", a.top())
+	}
+	a.checkGone()
+	if _, ok := a.top().(*LinkGoneAsk); !ok {
+		t.Fatalf("should ask now: %T", a.top())
+	}
+	touchShot(t, a, "link-gone")
+	tapKey(a, 8) // KEEP ON
+	a.checkGone()
+	if _, ok := a.top().(*Home); !ok || !a.cfg.LinkOn {
+		t.Fatalf("KEEP ON: %T, on %v (or asked twice)", a.top(), a.cfg.LinkOn)
+	}
+	long()
+	a.checkGone()
+	tapKey(a, 4) // TURN OFF
+	if a.cfg.LinkOn || a.link.isRunning() {
+		t.Error("TURN OFF left Duo Link on")
+	}
+	a.checkGone()
+	if _, ok := a.top().(*Home); !ok {
+		t.Fatalf("asked with Duo Link off: %T", a.top())
 	}
 }
 
@@ -372,33 +518,22 @@ func TestCarAsks(t *testing.T) {
 	if _, ok := a.top().(*Home); !ok {
 		t.Fatalf("asked again after NO: %T", a.top())
 	}
-	if a.trip != nil || a.link.isRunning() {
+	if a.cfg.LinkOn || a.link.isRunning() {
 		t.Error("NO must not start anything")
 	}
 
-	// yes starts it for the trip; stop turns it off again
+	// YES turns Duo Link on (here nothing has to be left), and it stays on until it's turned off
 	a.car = carWatch{}
 	a.carLooked(true, false)
 	a.checkCar()
 	tapKey(a, 4)
-	v, ok := a.top().(*LinkGo)
-	if !ok || a.trip == nil || !a.link.isRunning() || a.cfg.LinkOn {
-		t.Fatalf("YES: %T trip %v", a.top(), a.trip)
+	if _, ok := a.top().(*LinkGo); !ok || !a.link.isRunning() || !a.cfg.LinkOn {
+		t.Fatalf("YES: %T, on %v", a.top(), a.cfg.LinkOn)
 	}
-	touchShot(t, a, "link-go")
-	a.linkWifiUp = true
-	v.t0 = time.Now().Add(-time.Minute)
-	touchShot(t, a, "link-go-wait")
-	a.linkWifiUp = false
-	tapKey(a, 8)
-	if a.trip != nil || a.link.isRunning() {
-		t.Error("STOP should turn Duo Link off again")
+	tapKey(a, 7) // TURN OFF
+	if a.cfg.LinkOn || a.link.isRunning() {
+		t.Error("TURN OFF should turn Duo Link off")
 	}
-	v = &LinkGo{over: true, t0: time.Now()}
-	a.push(v)
-	v.fail(a, "CarStereo_5F2A isn't in range. Is the stereo on, with its Wi-Fi?")
-	touchShot(t, a, "link-go-error")
-	a.pop()
 
 	// nothing chosen, or turned off: never asks
 	a.car = carWatch{}
@@ -408,10 +543,6 @@ func TestCarAsks(t *testing.T) {
 	if _, ok := a.top().(*Home); !ok {
 		t.Error("asked though it's turned off")
 	}
-	a.push(linkPage(a))
-	touchShot(t, a, "link-page")
-	a.pop()
-
 	// choosing the car's Wi-Fi: is it the stereo's own?
 	answer := ""
 	for _, key := range []int{4, 8} {

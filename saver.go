@@ -70,7 +70,7 @@ func (a *App) saverAsleep() {
 
 // saverWanted says whether Wi-Fi may go now.
 func (a *App) saverWanted() bool {
-	if !a.cfg.Saver || a.sim || a.cfg.LinkOn || a.linkBusy() || a.linkWifiUp || a.trip != nil || a.desk.running || a.busy() != "" {
+	if !a.cfg.Saver || a.sim || a.cfg.LinkOn || a.linkBusy() || a.linkWifiUp || a.desk.running || a.busy() != "" {
 		return false
 	}
 	for _, v := range a.stack { // a chat, a transfer or a stereo being set up needs the network
